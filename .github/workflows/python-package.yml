@@ -26,6 +26,8 @@ jobs:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
       run: |
+        # the tests run the archive and transfer commands
+        sudo apt-get update && sudo apt-get install -y pigz rsync
         python -m pip install --upgrade pip
         python -m pip install flake8 pytest
         python -m pip install -e .

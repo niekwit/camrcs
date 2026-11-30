@@ -9,6 +9,12 @@ import pytest
 
 import camrcs
 from camrcs import checksums, data_csv, manifest, remote, single_part_bug, upload
+from camrcs import download as download_module
+
+MD5 = hashlib.md5(b"archive").hexdigest()
+
+# does not compress, so archives of it consist of several 1K parts
+DATA = os.urandom(5000)
 
 HEADER = "id,crsid,project_dir,date_up,date_down,temp_path,target_dir,remote_dest_dir,chunk_size,exclude_dir,md5sum_up,md5sum_down,archive_size,download_dir,version"
 
@@ -71,7 +77,7 @@ def write_upload_csv(path, names):
         (path / name).mkdir()
         for suffix in ["part-aa", "split.done"]:
             (temp_path / f"{name}.tar.gz.{suffix}").touch()
-        (temp_path / f"{name}.tar.gz.md5sum").write_text("abc")
+        (temp_path / f"{name}.tar.gz.md5sum").write_text(MD5)
         rows.append(
             f"{index},nw416,/rdv/project/abc,,,{temp_path}/,{path / name},ngsdata/{name},1G,,,,,,"
         )
@@ -104,7 +110,7 @@ def test_up_records_upload_in_empty_columns(upload_dir):
     upload.up(False, False)
 
     row = pd.read_csv("data.csv").iloc[0]
-    assert row["md5sum_up"] == "abc"
+    assert row["md5sum_up"] == MD5
     assert row["version"] == camrcs.VERSION
     assert isinstance(row["date_up"], str)
 
@@ -150,7 +156,7 @@ def test_update_csv_keeps_changes_made_during_run(upload_dir, monkeypatch):
 
     csv = rows(upload_dir.path)
     assert csv.loc[2, "target_dir"] == "/added"
-    assert csv.loc[1, "md5sum_up"] == "abc"
+    assert csv.loc[1, "md5sum_up"] == MD5
 
 
 def test_update_csv_keeps_backup_and_no_temporary_file(upload_dir):
@@ -196,7 +202,7 @@ def test_up_uploads_manifest_to_rdv(upload_dir):
     manifest = json.loads(manifest_file.read_text())
     assert manifest["id"] == 1
     assert manifest["archive"] == "exp1.tar.gz"
-    assert manifest["md5sum_up"] == "abc"
+    assert manifest["md5sum_up"] == MD5
     assert manifest["camrcs_version"] == camrcs.VERSION
     assert manifest["parts"] == {
         "part-aa": {"size": 4, "md5": hashlib.md5(b"data").hexdigest()}
@@ -398,3 +404,227 @@ def test_up_does_not_upload_saved_md5sums_and_removes_them(upload_dir):
     rsync = next(c for c in upload_dir.commands if c.startswith("rsync"))
     assert "part_md5sums" not in rsync
     assert list(temp_path.iterdir()) == []
+
+
+def write_new_upload_csv(path, chunk_size="1K"):
+    """Writes data.csv with one entry whose archive has not been created yet"""
+    temp_path = path / "tmp"
+    temp_path.mkdir()
+    target_dir = path / "exp1"
+    target_dir.mkdir()
+    (target_dir / "data.txt").write_bytes(DATA)
+    (path / "data.csv").write_text(
+        f"{HEADER}\n1,nw416,/rdv/project/abc,,,{temp_path}/,{target_dir},ngsdata/exp1,{chunk_size},,,,,,\n"
+    )
+
+    return temp_path
+
+
+def test_up_records_md5sum_of_created_archive(upload_dir):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    upload.up(False, True)
+
+    parts = sorted(temp_path.glob("exp1.tar.gz.part-*"))
+    assert len(parts) > 1
+    archive = b"".join(part.read_bytes() for part in parts)
+    assert rows(upload_dir.path).loc[1, "md5sum_up"] == hashlib.md5(archive).hexdigest()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_up_stops_if_tar_fails(upload_dir):
+    # without pipefail only a failing split would stop the upload
+    temp_path = write_new_upload_csv(upload_dir.path)
+    unreadable = upload_dir.path / "exp1" / "unreadable.txt"
+    unreadable.write_text("data")
+    unreadable.chmod(0)
+
+    with pytest.raises(SystemExit):
+        upload.up(False, True)
+
+    assert not (temp_path / "exp1.tar.gz.split.done").exists()
+    assert not any(c.startswith("rsync") for c in upload_dir.commands)
+
+
+def test_up_stops_if_chunk_size_is_missing(upload_dir):
+    write_new_upload_csv(upload_dir.path, chunk_size="")
+
+    with pytest.raises(ValueError):
+        upload.up(False, True)
+
+
+def test_up_stops_if_saved_md5sum_is_invalid(upload_dir):
+    temp_path = write_upload_csv(upload_dir.path, ["exp1"])
+    (temp_path / "exp1.tar.gz.md5sum").write_text("")
+
+    with pytest.raises(SystemExit):
+        upload.up(False, True)
+
+    assert not any(c.startswith("rsync") for c in upload_dir.commands)
+
+
+def test_wait_for_md5sum_file_waits_until_written(tmp_path, monkeypatch):
+    md5sum_file = tmp_path / "md5sum.txt"
+
+    def md5sum_finishes(seconds):
+        md5sum_file.write_text(f"{MD5}  -\n")
+
+    monkeypatch.setattr(checksums.time, "sleep", md5sum_finishes)
+
+    assert checksums.wait_for_md5sum_file(str(md5sum_file)) == MD5
+
+
+def test_wait_for_md5sum_file_stops_if_not_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(checksums.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(SystemExit):
+        checksums.wait_for_md5sum_file(str(tmp_path / "md5sum.txt"), timeout=0)
+
+
+@pytest.fixture
+def download_dir(tmp_path, monkeypatch):
+    """Runs camrcs down with an RDV upload of exp1 in a local directory"""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(data_csv, "cdir", str(tmp_path))
+
+    # archive of exp1, split into parts on "RDV"
+    data = tmp_path / "data" / "exp1"
+    data.mkdir(parents=True)
+    (data / "data.txt").write_bytes(DATA)
+    remote = tmp_path / "rdv" / "ngsdata" / "exp1"
+    remote.mkdir(parents=True)
+    archive = remote / "exp1.tar.gz"
+    subprocess.run(
+        f"tar -c -C {data.parent} exp1 | gzip > {archive}", shell=True, check=True
+    )
+    md5sum_up = checksums.md5(str(archive))
+    subprocess.run(
+        f"split -b 1K {archive} {archive}.part- && rm {archive}", shell=True, check=True
+    )
+    manifest_file = remote / "exp1.tar.gz.manifest.json"
+    manifest_file.write_text(
+        json.dumps({"parts": checksums.part_md5sums(str(archive))})
+    )
+    (remote / "exp1.tar.gz.part_md5sums.json").unlink()
+
+    download = tmp_path / "download"
+    (tmp_path / "data.csv").write_text(
+        f"{HEADER}\n1,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp1,ngsdata/exp1,1K,,{md5sum_up},,,{download},0.11.1\n"
+    )
+
+    # retrieve from the local directory instead of RDV
+    run = download_module.run
+
+    def run_locally(command, message=None):
+        command = command.replace(
+            "nw416@rdv.uis.cam.ac.uk:/rdv/project/abc", str(tmp_path / "rdv")
+        )
+        return run(command, message)
+
+    monkeypatch.setattr(download_module, "run", run_locally)
+
+    return SimpleNamespace(path=tmp_path, remote=remote, download=download)
+
+
+def test_down_checks_parts_and_unpacks(download_dir):
+    download_module.down(False, 1)
+
+    unpacked = download_dir.download / "exp1" / "data.txt"
+    assert unpacked.read_bytes() == DATA
+    assert list(download_dir.download.iterdir()) == [download_dir.download / "exp1"]
+    csv = rows(download_dir.path)
+    assert csv.loc[1, "md5sum_down"] == csv.loc[1, "md5sum_up"]
+
+
+def test_down_removes_only_incorrect_parts(download_dir):
+    # same size, so only the md5sum shows the part is incorrect
+    part = download_dir.remote / "exp1.tar.gz.part-ab"
+    part.write_bytes(bytes(len(part.read_bytes())))
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    retrieved = sorted(p.name for p in download_dir.download.iterdir())
+    assert "exp1.tar.gz.part-aa" in retrieved
+    assert "exp1.tar.gz.part-ab" not in retrieved
+    assert "exp1.tar.gz" not in retrieved
+
+
+def test_down_stops_if_part_is_missing(download_dir):
+    (download_dir.remote / "exp1.tar.gz.part-ab").unlink()
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert not (download_dir.download / "exp1.tar.gz").exists()
+
+
+def test_down_replaces_archive_of_earlier_run(download_dir):
+    # an earlier run with an md5sum mismatch left its archive behind
+    download_dir.download.mkdir()
+    (download_dir.download / "exp1.tar.gz").write_text("incorrect archive")
+    download_module.down(False, 1)
+
+    unpacked = download_dir.download / "exp1" / "data.txt"
+    assert unpacked.read_bytes() == DATA
+
+
+def test_down_without_manifest(download_dir):
+    # RCS uploads and uploads before camrcs 0.11.0 have no manifest
+    (download_dir.remote / "exp1.tar.gz.manifest.json").unlink()
+    download_module.down(False, 1)
+
+    unpacked = download_dir.download / "exp1" / "data.txt"
+    assert unpacked.read_bytes() == DATA
+
+
+def test_down_stops_if_no_parts_are_retrieved(download_dir):
+    for part in download_dir.remote.glob("exp1.tar.gz.part-*"):
+        part.unlink()
+    download_dir.download.mkdir()
+    (download_dir.download / "exp1.tar.gz").write_text("archive of an earlier run")
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert (download_dir.download / "exp1.tar.gz").exists()
+
+
+def test_down_retrieves_removed_parts_when_run_again(download_dir):
+    part = download_dir.remote / "exp1.tar.gz.part-ab"
+    correct = part.read_bytes()
+    part.write_bytes(bytes(len(correct)))
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    part.write_bytes(correct)
+    download_module.down(False, 1)
+
+    unpacked = download_dir.download / "exp1" / "data.txt"
+    assert unpacked.read_bytes() == DATA
+
+
+def test_down_removes_file_that_is_not_a_part(download_dir):
+    download_dir.download.mkdir()
+    stray = download_dir.download / "exp1.tar.gz.part-aa.bak"
+    stray.write_text("not a part")
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert not stray.exists()
+
+
+def test_check_parts_rejects_invalid_part_name(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    archive = tmp_path / "download" / "exp1.tar.gz"
+    archive.parent.mkdir()
+    manifest_file = tmp_path / "manifest.json"
+    manifest_file.write_text(
+        json.dumps({"parts": {"part-x/../../../victim": {"size": 4, "md5": MD5}}})
+    )
+
+    with pytest.raises(SystemExit):
+        checksums.check_parts(str(archive), str(manifest_file))
+
+    assert victim.exists()
