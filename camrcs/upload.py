@@ -10,10 +10,10 @@ import sys
 import time
 import timeit
 
-import numpy as np
+import pandas as pd
 
 from camrcs import VERSION, data_csv
-from camrcs.checksums import read_md5sum_file
+from camrcs.checksums import is_md5sum, wait_for_md5sum_file
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.manifest import write_manifest
 from camrcs.remote import remote_host
@@ -78,12 +78,12 @@ def up(csv, keep):
             temp_path, f"md5sum_{os.path.basename(target_dir)}.txt"
         )
 
-        if type(exclude) == float or exclude == np.nan:
+        if pd.isna(exclude):
             exclude = ""
         else:
             exclude = f"--exclude={exclude}"
 
-        if chunk_size == np.nan:
+        if pd.isna(chunk_size):
             raise ValueError("chunk_size is not defined in data.csv")
 
         # Check if target directory exists
@@ -106,22 +106,34 @@ def up(csv, keep):
             target_base = os.path.dirname(target_dir)
             target_name = os.path.basename(target_dir)
 
-            tar = f'tar -vc -C {target_base} {exclude} {target_name} | pigz | tee >(md5sum > "{md5sum_file}") | split -b {chunk_size} - {archive}.part-'
+            # remove what a cancelled or failed run left behind
+            for file in glob.glob(f"{archive}.part-*") + [md5sum_file]:
+                if os.path.exists(file):
+                    os.remove(file)
+
+            # pipefail: a failing tar must fail the command, not only a failing split
+            # md5sum runs in the background: moving its output shows when it has finished
+            tar = f'set -o pipefail; tar -vc -C {target_base} {exclude} {target_name} | pigz | tee >(md5sum > "{md5sum_file}.tmp" && mv "{md5sum_file}.tmp" "{md5sum_file}") | split -b {chunk_size} - {archive}.part-'
             logging.info(f"Running command: {tar}")
             time.sleep(5)
 
             if run(tar):
-                Path(os.path.join(f"{archive}.split.done")).touch()
+                md5sum_up = wait_for_md5sum_file(md5sum_file)
                 # Persist md5sum so it survives a failed rsync on re-run
-                md5sum_up = read_md5sum_file(md5sum_file)
                 with open(md5sum_cache, "w") as f:
                     f.write(md5sum_up)
+                Path(os.path.join(f"{archive}.split.done")).touch()
         else:
             logging.info(f"{archive} has been created and split before...")
             if not os.path.exists(md5sum_cache):
                 logging.error(f"MD5 sum cache not found: {md5sum_cache}")
                 sys.exit(1)
             md5sum_up = open(md5sum_cache).read().strip()
+            if not is_md5sum(md5sum_up):
+                logging.error(
+                    f"{md5sum_cache} does not contain an md5sum: remove {archive}.split.done to create the archive again"
+                )
+                sys.exit(1)
 
         # store a description of the archive alongside its parts on RDV
         manifest_file = ""

@@ -152,9 +152,12 @@ The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv
 
 The workflow consists of the following steps:
 
-    1. Retrieval of split archive files
-    2. Concatenation of split archive files into one archive file, removing each split file along the way
-    3. Generation of md5sum of assembled tar file
-    4. Comparison of md5sums (uploaded data vs retrieved data)
-    5. Extraction of compressed archive file to destination directory
-    6. Removal of compressed archive file, unless ``--keep`` is used
+    1. Retrieval of split archive files, and for RDV also the manifest
+    2. Comparison of the size and md5sum of each split file with the manifest, for RDV only
+    3. Concatenation of split archive files into one archive file, removing each split file along the way
+    4. Generation of md5sum of assembled tar file
+    5. Comparison of md5sums (uploaded data vs retrieved data)
+    6. Extraction of compressed archive file to destination directory
+    7. Removal of compressed archive file, unless ``--keep`` is used
+
+If a split file is missing or incorrect in step 2, ``camrcs down`` removes the incorrect split files and stops before anything is concatenated. Run it again to retrieve them. Uploads to RCS, and uploads before version 0.11.0, have no manifest, so their split files can only be checked together in step 5. If that comparison fails, run ``camrcs down`` again: it replaces the incorrect archive.

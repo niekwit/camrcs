@@ -1,12 +1,13 @@
 """camrcs down: retrieve and unpack an archive"""
 
 from datetime import datetime
+import glob
 import logging
 import os
 import sys
 import timeit
 
-from camrcs.checksums import md5
+from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.remote import remote_host, remote_path_is_file
 from camrcs.single_part_bug import has_single_part_bug
@@ -43,7 +44,7 @@ def down(keep, target):
         sys.exit()
 
     # create rsync command
-    archive = f"{os.path.basename(target_dir)}.tar.gz.part-"
+    archive_name = f"{os.path.basename(target_dir)}.tar.gz"
     remote_dir = f"{crsid}@{remote_host(project_dir)}:{os.path.join(project_dir,remote_dest_dir)}"
     if has_single_part_bug(row.get("version")) and remote_path_is_file(remote_dir):
         logging.warning(
@@ -51,21 +52,54 @@ def down(keep, target):
         )
         # restore the name of the part, as it was lost on upload
         os.makedirs(download_dir, exist_ok=True)
-        part = os.path.join(download_dir, f"{archive}aa")
+        part = os.path.join(download_dir, f"{archive_name}.part-aa")
         rsync = f"rsync -v -h {remote_dir} {part}"
     else:
-        rsync = f"rsync -v -h {remote_dir}/{archive}* {download_dir}"
+        # the manifest of an RDV upload is retrieved too, to check each part
+        rsync = (
+            f"rsync -v -h -r --include='{archive_name}.part-*' "
+            f"--include='{archive_name}.manifest.json' --exclude='*' "
+            f"{remote_dir}/ {download_dir}/"
+        )
     logging.info(f"Running command: {rsync}")
 
     if run(rsync):
         date_down = str(datetime.now().astimezone())
 
+    archive = os.path.join(download_dir, archive_name)
+    parts = f"{archive}.part-*"
+    if not glob.glob(parts):
+        logging.error(f"No archive parts were retrieved from {remote_dir}!")
+        sys.exit(1)
+
+    # check each part before any of them is removed, so only incorrect parts are retrieved again
+    manifest_file = f"{archive}.manifest.json"
+    if os.path.exists(manifest_file):
+        logging.info("Checking archive parts against the manifest...")
+        incorrect = check_parts(archive, manifest_file)
+        if incorrect:
+            for part in incorrect:
+                if os.path.exists(part):
+                    os.remove(part)
+            logging.error(
+                "Removed incorrect archive parts...\nRun camrcs again to retrieve them!"
+            )
+            sys.exit(1)
+        os.remove(manifest_file)
+    else:
+        logging.warning(
+            "No manifest (RCS upload, or before camrcs 0.11.0): archive parts cannot be checked separately..."
+        )
+
+    # the parts would otherwise be added to the archive of an earlier, failed run
+    if os.path.exists(archive):
+        logging.warning(f"Removing {archive} of an earlier run...")
+        os.remove(archive)
+
     logging.info("Concatenating archive parts...")
 
     # concatenate each part in a for loop and delete each part as you go
     # this will prevent the need for a large amount of disk space
-    archive = os.path.join(download_dir, os.path.basename(target_dir)) + ".tar.gz"
-    parts = f"{archive}.part-*"
     cat = f"for f in $(ls {parts}); do cat $f >> {archive}; rm $f; done"
 
     if run(cat):
