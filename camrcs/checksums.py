@@ -57,11 +57,19 @@ def check_parts(archive, manifest_file):
     """Compares each part with the size and md5sum in the manifest, returns missing or incorrect parts"""
     with open(manifest_file) as f:
         expected = json.load(f)["parts"]
-    found = {part.split(".")[-1]: part for part in glob.glob(f"{archive}.part-*")}
+
+    # part names are used to build paths of files that may be removed
+    for name in expected:
+        if re.fullmatch("part-[a-z]+", name) is None:
+            logging.error(f"{manifest_file} contains an invalid part name: {name}")
+            sys.exit(1)
+
+    # keyed on everything after the archive name, so a file such as part-aa.bak is kept apart
+    found = {part[len(archive) + 1 :]: part for part in glob.glob(f"{archive}.part-*")}
 
     incorrect = []
     for name in sorted(set(expected) | set(found)):
-        part = f"{archive}.{name}"
+        part = found.get(name, f"{archive}.{name}")
         if name not in found:
             logging.error(f"{part} is missing!")
         elif name not in expected:

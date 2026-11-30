@@ -587,3 +587,44 @@ def test_down_stops_if_no_parts_are_retrieved(download_dir):
         download_module.down(False, 1)
 
     assert (download_dir.download / "exp1.tar.gz").exists()
+
+
+def test_down_retrieves_removed_parts_when_run_again(download_dir):
+    part = download_dir.remote / "exp1.tar.gz.part-ab"
+    correct = part.read_bytes()
+    part.write_bytes(bytes(len(correct)))
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    part.write_bytes(correct)
+    download_module.down(False, 1)
+
+    unpacked = download_dir.download / "exp1" / "data.txt"
+    assert unpacked.read_bytes() == DATA
+
+
+def test_down_removes_file_that_is_not_a_part(download_dir):
+    download_dir.download.mkdir()
+    stray = download_dir.download / "exp1.tar.gz.part-aa.bak"
+    stray.write_text("not a part")
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert not stray.exists()
+
+
+def test_check_parts_rejects_invalid_part_name(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    archive = tmp_path / "download" / "exp1.tar.gz"
+    archive.parent.mkdir()
+    manifest_file = tmp_path / "manifest.json"
+    manifest_file.write_text(
+        json.dumps({"parts": {"part-x/../../../victim": {"size": 4, "md5": MD5}}})
+    )
+
+    with pytest.raises(SystemExit):
+        checksums.check_parts(str(archive), str(manifest_file))
+
+    assert victim.exists()

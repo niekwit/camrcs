@@ -56,8 +56,9 @@ def down(keep, target):
         rsync = f"rsync -v -h {remote_dir} {part}"
     else:
         # the manifest of an RDV upload is retrieved too, to check each part
+        # -t: on a run again, parts that were retrieved correctly are skipped
         rsync = (
-            f"rsync -v -h -r --include='{archive_name}.part-*' "
+            f"rsync -v -h -r -t --include='{archive_name}.part-*' "
             f"--include='{archive_name}.manifest.json' --exclude='*' "
             f"{remote_dir}/ {download_dir}/"
         )
