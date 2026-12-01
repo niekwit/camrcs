@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camrcs"
-version = "0.11.2"
+version = "0.12.0"
 description = "A package for management of Cambridge Research DataVault (RDV) and Research Cold Storage (RCS) backups"
 readme = "README.md"
 license = "MIT"
