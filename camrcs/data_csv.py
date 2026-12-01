@@ -17,9 +17,10 @@ STRING_COLUMNS = [
     "md5sum_down",
     "archive_size",
     "version",
+    "archive_bytes",
 ]
 
-HEADER = "id,crsid,project_dir,date_up,date_down,temp_path,target_dir,remote_dest_dir,chunk_size,exclude_dir,md5sum_up,md5sum_down,archive_size,download_dir,version"
+HEADER = "id,crsid,project_dir,date_up,date_down,temp_path,target_dir,remote_dest_dir,chunk_size,exclude_dir,md5sum_up,md5sum_down,archive_size,download_dir,version,archive_bytes"
 
 # data.csv in the current directory, unless set with --data
 csv_file = os.path.join(os.getcwd(), "data.csv")

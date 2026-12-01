@@ -11,7 +11,7 @@ import pandas as pd
 
 from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
-from camrcs.disk_space import has_space, parse_size
+from camrcs.disk_space import archive_bytes, has_space
 from camrcs.remote import remote_host, remote_path_is_file
 from camrcs.single_part_bug import has_single_part_bug
 from camrcs.utils import (
@@ -66,7 +66,7 @@ def down(keep, target, space_check=True, dry_run=False):
     # the parts, then the unpacked tar file and its extracted files each take about
     # the archive size or more, and --keep also keeps the archive
     if space_check:
-        archive_size = parse_size(row.get("archive_size"))
+        archive_size = archive_bytes(row)
         if archive_size is None:
             logging.warning(
                 "archive_size not in data.csv: free disk space cannot be checked..."

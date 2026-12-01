@@ -29,11 +29,8 @@ from camrcs.utils import (
 
 
 def file_size(archive):
-    """calculates total size of split archive files"""
-    # Calculate total size of list of files
-    size = sum(os.path.getsize(f) for f in archive_parts(archive) if os.path.isfile(f))
-
-    return convert_bytes(size)
+    """Total size in bytes of the parts of a split archive"""
+    return sum(os.path.getsize(f) for f in archive_parts(archive) if os.path.isfile(f))
 
 
 def archive_files(archive):
@@ -187,13 +184,15 @@ def up(keep, space_check=True, dry_run=False):
         logging.info(f"Running command: {rsync}")
         if run(rsync):
             # update csv with md5sum hash/date
+            size = file_size(archive)
             saved = update_csv(
                 index,
                 row,
                 md5sum_up=md5sum_up,
                 date_up=str(datetime.now().astimezone()),
                 version=VERSION,
-                archive_size=file_size(archive),
+                archive_size=convert_bytes(size),
+                archive_bytes=str(size),
             )
 
             # do not remove the only local copy of an upload that was not recorded

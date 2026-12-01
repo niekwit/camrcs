@@ -45,7 +45,7 @@ All options
    "``--no-space-check``", "Do not check for free disk space in `download_dir` before retrieving"
    "``-n``, ``--dry-run``", "Run the checks and print the commands without running them (see `Dry run`_)"
 
-``camrcs usage``: print the estimated size of all uploaded archives. This is calculated from *data.csv*, without connecting to the server.
+``camrcs usage``: print the estimated size of all uploaded archives, on RCS and RDV together. This is calculated from *data.csv*, without connecting to the server.
 
 ``camrcs status``: list the entries in *data.csv*: not uploaded, uploaded or retrieved. See `Status`_.
 
@@ -88,7 +88,7 @@ or, from any directory:
 
 ``camrcs init`` does not overwrite an existing *data.csv*. ``camrcs up --csv`` does the same, but is deprecated.
 
-`date_up`, `date_down`, `md5sum_up`, `md5sum_down`, `archive_size` and `version` are filled in by ``camrcs``. `download_dir` is only used by ``camrcs down``, so it can be added when an archive is retrieved.
+`date_up`, `date_down`, `md5sum_up`, `md5sum_down`, `archive_size`, `version` and `archive_bytes` are filled in by ``camrcs``. `archive_size` is the size of the archive rounded to one decimal (e.g. 78.1 GB); `archive_bytes` is the exact size in bytes, recorded since version 0.12.0. For older entries, ``camrcs`` uses `archive_size` instead. `download_dir` is only used by ``camrcs down``, so it can be added when an archive is retrieved.
 
 Paths may contain spaces and other special characters: ``camrcs`` quotes them in each command it runs.
 
@@ -214,7 +214,7 @@ The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv
 The workflow consists of the following steps:
 
     1. Check for free disk space in `download_dir`
-        * At least twice `archive_size` must be free (three times with ``--keep``): the split files, the unpacked tar file and the extracted files each take about the archive size or more. If `archive_size` is not in *data.csv*, this check is skipped.
+        * At least twice `archive_size` must be free (three times with ``--keep``): the split files, the unpacked tar file and the extracted files each take about the archive size or more. If the size of the archive is not in *data.csv*, this check is skipped.
     2. Retrieval of split archive files, and for RDV also the manifest
     3. Comparison of the size and md5sum of each split file with the manifest, for RDV only
     4. Concatenation of split archive files into one archive file, removing each split file along the way
