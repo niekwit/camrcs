@@ -6,6 +6,7 @@ import logging
 from camrcs import VERSION, data_csv
 from camrcs.download import down
 from camrcs.manifest import rcs_manifest
+from camrcs.status import status
 from camrcs.upload import up
 from camrcs.usage import usage
 
@@ -95,6 +96,14 @@ def main():
         "Calculated from data.csv, not by connecting to the RCS server.",
     )
 
+    # status
+    subparsers.add_parser(
+        "status",
+        parents=[data_parser],
+        help="List the entries in data.csv: not uploaded, uploaded or retrieved. "
+        "Calculated from data.csv, not by connecting to the server.",
+    )
+
     # manifest
     subparsers.add_parser(
         "manifest",
@@ -122,6 +131,8 @@ def main():
         down(args.keep, args.target, not args.no_space_check, args.dry_run)
     elif args.command == "usage":
         usage()
+    elif args.command == "status":
+        status()
     elif args.command == "manifest":
         rcs_manifest()
     elif args.command == "version":

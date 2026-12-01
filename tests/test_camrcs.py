@@ -16,6 +16,7 @@ from camrcs import (
     manifest,
     remote,
     single_part_bug,
+    status,
     upload,
 )
 from camrcs import cli, utils
@@ -896,3 +897,63 @@ def test_manifest_with_data_is_written_next_to_data_csv(data_dir, monkeypatch):
     camrcs_cli(monkeypatch, "manifest", "--data", str(data_dir))
 
     assert (data_dir / "rcs_manifest.json").exists()
+
+
+def test_status(data_dir, monkeypatch, capsys):
+    (data_dir / "data.csv").write_text(
+        f"{HEADER}\n"
+        "1,nw416,/rdv/project/abc,,,/tmp/,/home/exp1,ngsdata/exp1,1G,,,,,,\n"
+        f"2,nw416,/rdv/project/abc,2026-11-02 10:00:00+00:00,,/tmp/,/home/exp2,ngsdata/exp2,1G,,{MD5},,2.5 GB,,0.11.1\n"
+        f"3,nw416,/rcs/project/abc,2024-01-05 10:00:00+00:00,2026-11-03 10:00:00+00:00,/tmp/,/home/exp3,ngsdata/exp3,1G,,{MD5},{MD5},2.5 GB,/home/down,0.9.0\n"
+        f"4,nw416,/rcs/project/abc,2024-01-05 10:00:00+00:00,,/tmp/,/home/exp4,ngsdata/exp4,1G,,{MD5},,500.0 MB,,0.9.0\n"
+    )
+    camrcs_cli(monkeypatch, "status", "--data", str(data_dir))
+    lines = capsys.readouterr().out.splitlines()
+
+    assert lines[0].split() == [
+        "id",
+        "status",
+        "date",
+        "server",
+        "size",
+        "target_dir",
+        "note",
+    ]
+    assert lines[1].split()[:5] == ["1", "not", "uploaded", "RDV", "/home/exp1"]
+    assert lines[1].endswith("camrcs up uploads it")
+    assert lines[2].split() == [
+        "2",
+        "uploaded",
+        "2026-11-02",
+        "RDV",
+        "2.5",
+        "GB",
+        "/home/exp2",
+    ]
+    assert lines[3].split() == [
+        "3",
+        "retrieved",
+        "2026-11-03",
+        "RCS",
+        "2.5",
+        "GB",
+        "/home/exp3",
+    ]
+    assert lines[4].endswith("may be stored as a single file")
+    assert "4 entries: 1 not uploaded, 2 uploaded, 1 retrieved" in lines
+    assert lines[-1].startswith("1 may be stored as a single file")
+    assert os.listdir(data_dir) == ["data.csv"]  # no log file
+
+
+def test_status_without_entries(data_dir, monkeypatch, capsys):
+    (data_dir / "data.csv").write_text(HEADER + "\n")
+    camrcs_cli(monkeypatch, "status", "--data", str(data_dir))
+
+    assert capsys.readouterr().out == "data.csv has no entries\n"
+
+
+def test_status_with_invalid_project_dir(data_dir):
+    row = {"project_dir": "/home/abc", "date_up": float("nan"), "chunk_size": "1G"}
+
+    assert status.server(row["project_dir"]) == "?"
+    assert status.entry_status(row)[0] == status.NOT_UPLOADED
