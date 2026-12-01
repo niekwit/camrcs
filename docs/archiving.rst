@@ -47,11 +47,13 @@ All options
 
 ``camrcs usage``: print the estimated size of all uploaded archives. This is calculated from *data.csv*, without connecting to the server.
 
+``camrcs status``: list the entries in *data.csv*: not uploaded, uploaded or retrieved. See `Status`_.
+
 ``camrcs manifest``: write *rcs_manifest.json* with all entries uploaded to RCS. See `Manifests`_.
 
 ``camrcs version``: print version and quit.
 
-``init``, ``up``, ``down``, ``usage`` and ``manifest`` use *data.csv* in the current directory. To use another one, give its path, or the directory containing it, with ``-d PATH`` or ``--data PATH``:
+``init``, ``up``, ``down``, ``usage``, ``status`` and ``manifest`` use *data.csv* in the current directory. To use another one, give its path, or the directory containing it, with ``-d PATH`` or ``--data PATH``:
 
 .. code-block:: console
 
@@ -150,6 +152,27 @@ To check new entries in *data.csv* before archiving or retrieving them:
     $ camrcs down -t 1 --dry-run
 
 ``camrcs`` then runs its checks (`project_dir`, `target_dir`, `chunk_size` and free disk space) and prints each command it would run, without running it. It does not ask to press Enter, and does not log in, create, upload, retrieve or remove anything. *data.csv* is not changed. For entries that may be affected by the single-part upload bug, ``camrcs down --dry-run`` does not check whether `remote_dest_dir` is a file, as this needs a login, so it prints the command for a directory.
+
+
+Status
+-------------
+
+To see the status of each entry in *data.csv*:
+
+.. code-block:: console
+
+    $ camrcs status
+
+    id  status        date        server  size      target_dir         note
+    1   uploaded      2026-11-02  RDV     91.0 GB   /data/exp1
+    2   uploaded      2025-06-02  RCS     843.8 MB  /data/exp2         may be stored as a single file
+    3   retrieved     2026-11-30  RCS     55.3 GB   /data/exp3
+    4   not uploaded              RDV               /data/exp4         camrcs up uploads it
+
+    4 entries: 1 not uploaded, 2 uploaded, 1 retrieved
+    1 may be stored as a single file (single-part upload bug): check these on the server
+
+`date` is the date of the upload, or of the retrieval for retrieved entries. Entries that may be stored as a single file are those that could be affected by the single-part upload bug (see `Retrieve data`_). This is calculated from *data.csv*, without connecting to the server, and no log file is written.
 
 
 Manifests

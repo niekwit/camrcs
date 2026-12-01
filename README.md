@@ -50,3 +50,11 @@ For example, to retrieve the archive with `id` 1 from _data.csv_ run:
 ```bash
 camrcs down -t 1
 ```
+
+### Status
+
+To list the entries in _data.csv_ that are not uploaded, uploaded or retrieved run:
+
+```bash
+camrcs status
+```
