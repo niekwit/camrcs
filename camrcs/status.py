@@ -30,9 +30,7 @@ def entry_status(row):
     note = ""
 
     # remote_dest_dir may be the archive itself: this needs checking on the server
-    if has_single_part_bug(row.get("version")) and fits_in_one_part(
-        row.get("archive_size"), row["chunk_size"]
-    ):
+    if has_single_part_bug(row.get("version")) and fits_in_one_part(row):
         note = "may be stored as a single file"
 
     return status, note

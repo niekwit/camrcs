@@ -258,17 +258,41 @@ def test_manifest_contains_uploaded_rcs_entries(upload_dir):
 
 
 @pytest.mark.parametrize(
-    "archive_size, chunk_size, expected",
+    "archive_size, archive_bytes, chunk_size, expected",
     [
-        ("1.1 GB", "1G", True),  # may be 1.06 GB, which fits in a 1G chunk
-        ("1.2 GB", "1G", False),
-        ("978.0 MB", "1G", True),
-        ("203.2 GB", "300G", True),
-        (float("nan"), "1G", True),
+        ("1.1 GB", None, "1G", True),  # may be 1.06 GB, which fits in a 1G chunk
+        ("1.2 GB", None, "1G", False),
+        ("978.0 MB", None, "1G", True),
+        ("203.2 GB", None, "300G", True),
+        ("512.0 KB", None, "1M", True),
+        (float("nan"), None, "1G", True),
+        ("1.1 GB", "1100000000", "1G", False),  # exact size is used when recorded
+        ("1.1 GB", "1050000000", "1G", True),
+        ("1.1 GB", None, float("nan"), True),
     ],
 )
-def test_fits_in_one_part(archive_size, chunk_size, expected):
-    assert single_part_bug.fits_in_one_part(archive_size, chunk_size) == expected
+def test_fits_in_one_part(archive_size, archive_bytes, chunk_size, expected):
+    row = pd.Series(
+        {
+            "archive_size": archive_size,
+            "archive_bytes": archive_bytes,
+            "chunk_size": chunk_size,
+        }
+    )
+    assert single_part_bug.fits_in_one_part(row) == expected
+
+
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        ({"archive_size": "1.1 GB", "archive_bytes": "1098765432"}, 1098765432),
+        ({"archive_size": "1.1 GB", "archive_bytes": float("nan")}, 1.1e9),
+        ({"archive_size": "1.1 GB"}, 1.1e9),  # data.csv without archive_bytes
+        ({"archive_size": float("nan"), "archive_bytes": float("nan")}, None),
+    ],
+)
+def test_archive_bytes(row, expected):
+    assert disk_space.archive_bytes(pd.Series(row)) == expected
 
 
 def test_update_csv_does_not_recreate_deleted_entry(upload_dir):
@@ -439,6 +463,16 @@ def test_up_records_md5sum_of_created_archive(upload_dir):
     assert len(parts) > 1
     archive = b"".join(part.read_bytes() for part in parts)
     assert rows(upload_dir.path).loc[1, "md5sum_up"] == hashlib.md5(archive).hexdigest()
+
+
+def test_up_records_archive_bytes(upload_dir):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    upload.up(True)
+
+    size = sum(part.stat().st_size for part in temp_path.glob("exp1.tar.gz.part-*"))
+    row = rows(upload_dir.path).loc[1]
+    assert row["archive_bytes"] == size
+    assert row["archive_size"] == utils.convert_bytes(size)  # e.g. 5.1 KB
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
@@ -829,7 +863,7 @@ def test_init_creates_empty_data_csv(data_dir, monkeypatch):
     monkeypatch.setattr(data_csv, "csv_file", str(data_dir / "data.csv"))
     camrcs_cli(monkeypatch, "init")
 
-    assert (data_dir / "data.csv").read_text() == HEADER + "\n"
+    assert (data_dir / "data.csv").read_text() == data_csv.HEADER + "\n"
     assert data_csv.read_csv().empty
 
 
@@ -840,7 +874,7 @@ def test_init_with_data(data_dir, monkeypatch, path):
     if csv_file.is_dir():
         csv_file = csv_file / "data.csv"
 
-    assert csv_file.read_text() == HEADER + "\n"
+    assert csv_file.read_text() == data_csv.HEADER + "\n"
     assert data_csv.csv_file == str(csv_file)
     assert not (data_dir.parent / "cwd" / "data.csv").exists()
 
@@ -863,7 +897,7 @@ def test_init_needs_existing_directory(data_dir, monkeypatch):
 def test_up_csv_is_deprecated_alias_of_init(data_dir, monkeypatch, caplog):
     camrcs_cli(monkeypatch, "up", "--csv", "--data", str(data_dir))
 
-    assert (data_dir / "data.csv").read_text() == HEADER + "\n"
+    assert (data_dir / "data.csv").read_text() == data_csv.HEADER + "\n"
     assert "deprecated: use camrcs init" in caplog.text
 
 
@@ -887,7 +921,10 @@ def test_usage_with_data_logs_next_to_data_csv(data_dir, monkeypatch, caplog):
     caplog.set_level("INFO")
     camrcs_cli(monkeypatch, "usage", "--data", str(data_dir / "data.csv"))
 
-    assert "Total estimated size of all archives on RCS: 1.5 GB" in caplog.text
+    assert (
+        "Total estimated size of all uploaded archives (RCS and RDV): 1.5 GB"
+        in caplog.text
+    )
     assert os.path.dirname(handlers[0].baseFilename) == str(data_dir / "logs")
     assert os.listdir(data_dir.parent / "cwd") == []
 
@@ -1043,3 +1080,20 @@ def test_down_entry_not_uploaded(upload_dir, caplog):
         download_module.down(False, 1)
 
     assert "Entry 1 has not been uploaded yet" in caplog.text
+
+
+def test_usage_adds_rcs_and_rdv_and_all_units(data_dir, monkeypatch, caplog):
+    (data_dir / "data.csv").write_text(
+        f"{data_csv.HEADER}\n"
+        "1,nw416,/rcs/project/abc,2024,,/tmp/,/home/exp1,ngsdata/exp1,1G,,,,1.5 GB,,0.9.0,\n"
+        "2,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp2,ngsdata/exp2,1G,,,,1.0 GB,,0.12.0,1000000000\n"
+        "3,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp3,ngsdata/exp3,1G,,,,500.0 KB,,0.12.0,500000\n"
+        "4,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp4,ngsdata/exp4,1G,,,,900.0 bytes,,0.12.0,900\n"
+        "5,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp5,ngsdata/exp5,1G,,,,,,0.9.0,\n"
+        "6,nw416,/rdv/project/abc,,,/tmp/,/home/exp6,ngsdata/exp6,1G,,,,,,,\n"
+    )
+    caplog.set_level("INFO")
+    camrcs_cli(monkeypatch, "usage", "--data", str(data_dir))
+
+    assert "(RCS and RDV): 2.5 GB" in caplog.text
+    assert "1 uploaded entries have no archive size" in caplog.text

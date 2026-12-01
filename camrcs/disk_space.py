@@ -27,6 +27,18 @@ def parse_size(size):
         return None
 
 
+def archive_bytes(row):
+    """Size of the archive of an entry in data.csv in bytes, or None if it is not known
+
+    archive_bytes is exact; entries uploaded before camrcs 0.12.0 only have archive_size,
+    which is rounded to one decimal
+    """
+    try:
+        return int(row.get("archive_bytes"))
+    except (TypeError, ValueError):
+        return parse_size(row.get("archive_size"))
+
+
 def free_space(path):
     """Free disk space for path, which does not have to exist yet"""
     path = os.path.abspath(path)
