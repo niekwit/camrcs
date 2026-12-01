@@ -162,3 +162,5 @@ test_docs/
 data.csv.bak
 data.csv.tmp
 rcs_manifest.json
+data.csv
+.claude/
