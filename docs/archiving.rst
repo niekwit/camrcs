@@ -40,7 +40,7 @@ All options
    :header: "Option", "Description"
    :widths: 20, 80
 
-   "``-t``, ``--target``", "Target archive (``id`` in *data.csv*) to retrieve"
+   "``-t``, ``--target``", "Target archive (``id`` in *data.csv*) to retrieve (required)"
    "``-k``, ``--keep``", "Keep the retrieved compressed archive (*.tar.gz*) after unpacking"
    "``--no-space-check``", "Do not check for free disk space in `download_dir` before retrieving"
    "``-n``, ``--dry-run``", "Run the checks and print the commands without running them (see `Dry run`_)"
@@ -206,7 +206,7 @@ To retrieve data:
     $ cd path/to/data.csv
     $ camrcs down -t 1
 
-The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv*. `download_dir` must be set for this entry.
+The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv*. The entry must have been uploaded, and `download_dir` must be set for it.
 
 .. note::
    Before version 0.10.0, an archive consisting of a single part could be stored as a file named `remote_dest_dir`, if that directory did not yet exist. ``camrcs down`` detects this for entries in *data.csv* uploaded with these versions, which requires one extra login.

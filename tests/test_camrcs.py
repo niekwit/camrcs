@@ -1019,3 +1019,27 @@ def test_up_and_down_with_special_characters_in_paths(tmp_path, monkeypatch):
 
 def test_rsync_escape():
     assert download_module.rsync_escape("a[1]*?\\b") == "a\\[1\\]\\*\\?\\\\b"
+
+
+def test_down_needs_target(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "down")
+
+    assert (
+        "the following arguments are required: -t/--target" in capsys.readouterr().err
+    )
+
+
+def test_down_with_unknown_target(download_dir, caplog):
+    with pytest.raises(SystemExit):
+        download_module.down(False, 99)
+
+    assert "Entry 99 is not in data.csv" in caplog.text
+
+
+def test_down_entry_not_uploaded(upload_dir, caplog):
+    write_upload_csv(upload_dir.path, ["exp1"])
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert "Entry 1 has not been uploaded yet" in caplog.text

@@ -73,7 +73,11 @@ def main():
         help="Keep retrieved compressed archive after unpacking",
     )
     down_parser.add_argument(
-        "-t", "--target", type=int, help="Target archive (id) to retrieve from RCS"
+        "-t",
+        "--target",
+        type=int,
+        required=True,
+        help="Target archive (id) to retrieve from RCS",
     )
     down_parser.add_argument(
         "--no-space-check",
