@@ -90,6 +90,8 @@ or, from any directory:
 
 `date_up`, `date_down`, `md5sum_up`, `md5sum_down`, `archive_size` and `version` are filled in by ``camrcs``. `download_dir` is only used by ``camrcs down``, so it can be added when an archive is retrieved.
 
+Paths may contain spaces and other special characters: ``camrcs`` quotes them in each command it runs.
+
 .. warning:: Check `remote_dest_dir` before uploading. Files may not be renamed or moved on the server afterwards.
 
 
@@ -138,7 +140,7 @@ The workflow consists of the following steps for each directory:
     6. Pressing Enter to start the upload, followed by logging in
         * The upload starts on request, as ``rsync`` can time out if the login is not completed promptly
     7. Uploading of split tar file, and for RDV also the manifest
-    8. Removal of the local split tar files in `temp_path`, unless ``--keep`` is used
+    8. Removal of the local split tar files in `temp_path`, and the files ``camrcs`` keeps alongside them (such as the manifest), unless ``--keep`` is used
 
 
 Dry run
