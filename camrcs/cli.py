@@ -1,8 +1,9 @@
 """Command line parser"""
 
 import argparse
+import logging
 
-from camrcs import VERSION
+from camrcs import VERSION, data_csv
 from camrcs.download import down
 from camrcs.manifest import rcs_manifest
 from camrcs.upload import up
@@ -15,8 +16,26 @@ def main():
     )
     subparsers = parser.add_subparsers(dest="command")
 
+    # the location of data.csv, for each command that uses it
+    data_parser = argparse.ArgumentParser(add_help=False)
+    data_parser.add_argument(
+        "-d",
+        "--data",
+        metavar="PATH",
+        help="data.csv to use, or the directory containing it "
+        "(default: data.csv in the current directory). "
+        "Log files are written next to it.",
+    )
+
+    # init
+    subparsers.add_parser(
+        "init", parents=[data_parser], help="Create an empty data.csv"
+    )
+
     # up
-    up_parser = subparsers.add_parser("up", help="Upload data to RCS")
+    up_parser = subparsers.add_parser(
+        "up", parents=[data_parser], help="Upload data to RCS"
+    )
     up_parser.add_argument(
         "-k",
         "--keep",
@@ -27,7 +46,7 @@ def main():
         "-c",
         "--csv",
         action="store_true",
-        help="Create empty data.csv file in current directory",
+        help="Create an empty data.csv (deprecated: use camrcs init)",
     )
     up_parser.add_argument(
         "--no-space-check",
@@ -43,7 +62,9 @@ def main():
     )
 
     # down
-    down_parser = subparsers.add_parser("down", help="Retrieve data from RCS")
+    down_parser = subparsers.add_parser(
+        "down", parents=[data_parser], help="Retrieve data from RCS"
+    )
     down_parser.add_argument(
         "-k",
         "--keep",
@@ -69,6 +90,7 @@ def main():
     # usage
     subparsers.add_parser(
         "usage",
+        parents=[data_parser],
         help="Print how much data has been uploaded to RCS. "
         "Calculated from data.csv, not by connecting to the RCS server.",
     )
@@ -76,6 +98,7 @@ def main():
     # manifest
     subparsers.add_parser(
         "manifest",
+        parents=[data_parser],
         help="Create rcs_manifest.json with all entries uploaded to RCS. "
         "Calculated from data.csv, not by connecting to the RCS server.",
     )
@@ -85,8 +108,16 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command == "up":
-        up(args.csv, args.keep, not args.no_space_check, args.dry_run)
+    if getattr(args, "data", None):
+        data_csv.set_csv_file(args.data)
+
+    if args.command == "init":
+        data_csv.init()
+    elif args.command == "up" and args.csv:
+        logging.warning("camrcs up --csv is deprecated: use camrcs init")
+        data_csv.init()
+    elif args.command == "up":
+        up(args.keep, not args.no_space_check, args.dry_run)
     elif args.command == "down":
         down(args.keep, args.target, not args.no_space_check, args.dry_run)
     elif args.command == "usage":

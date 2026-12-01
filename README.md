@@ -28,8 +28,10 @@ To create a new _data.csv_ run:
 
 ```bash
 cd any/path/to/store/file
-camrcs up --csv
+camrcs init
 ```
+
+Each command uses _data.csv_ in the current directory, unless another one is given with `--data PATH`.
 
 ### Uploading data
 

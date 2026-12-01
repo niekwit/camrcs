@@ -3,6 +3,7 @@
 import logging
 import os
 import shutil
+import sys
 
 import pandas as pd
 
@@ -18,16 +19,51 @@ STRING_COLUMNS = [
     "version",
 ]
 
-# Get current working dir
-cdir = os.getcwd()
+HEADER = "id,crsid,project_dir,date_up,date_down,temp_path,target_dir,remote_dest_dir,chunk_size,exclude_dir,md5sum_up,md5sum_down,archive_size,download_dir,version"
+
+# data.csv in the current directory, unless set with --data
+csv_file = os.path.join(os.getcwd(), "data.csv")
+
+
+def set_csv_file(path):
+    """Uses data.csv at path, or in path if it is a directory"""
+    global csv_file
+    if os.path.isdir(path):
+        path = os.path.join(path, "data.csv")
+    csv_file = os.path.abspath(path)
+
+
+def data_dir():
+    """Directory of data.csv, where log files and rcs_manifest.json are written"""
+    return os.path.dirname(csv_file)
+
+
+def init():
+    """Creates an empty data.csv"""
+    if os.path.exists(csv_file):  # do not overwrite existing data.csv!
+        logging.error(f"{csv_file} already exists!")
+        sys.exit(1)
+    if not os.path.isdir(data_dir()):
+        logging.error(f"Directory {data_dir()} does not exist!")
+        sys.exit(1)
+
+    with open(csv_file, "w") as f:
+        print(HEADER, file=f)
+    print(f"Created {csv_file}")
 
 
 def read_csv():
     """Reads data.csv"""
+    if not os.path.exists(csv_file):
+        logging.error(
+            f"{csv_file} not found: create it with camrcs init, or give its path with --data"
+        )
+        sys.exit(1)
+
     # columns written to by camrcs must be strings: empty columns would otherwise
     # be read as floats, which pandas>=3 does not allow strings to be written to
     csv = pd.read_csv(
-        os.path.join(cdir, "data.csv"),
+        csv_file,
         dtype={column: str for column in STRING_COLUMNS},
     )
 
@@ -37,7 +73,6 @@ def read_csv():
 def update_csv(entry, row, **values):
     """Updates one entry in data.csv, unless row (read before the transfer) no longer matches it"""
     logging.info("Updating data.csv...")
-    csv_file = os.path.join(cdir, "data.csv")
     temp_file = f"{csv_file}.tmp"
 
     # read again to keep any changes made since the start of the run
@@ -66,7 +101,3 @@ def update_csv(entry, row, **values):
     os.replace(temp_file, csv_file)
 
     return True
-
-
-def test_csv():
-    assert os.path.exists(os.path.join(cdir, "data.csv")) == True, "data.csv not found!"

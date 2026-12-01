@@ -76,7 +76,7 @@ def rcs_manifest():
             }
         )
 
-    manifest_file = os.path.join(data_csv.cdir, "rcs_manifest.json")
+    manifest_file = os.path.join(data_csv.data_dir(), "rcs_manifest.json")
     with open(manifest_file, "w") as f:
         json.dump(entries, f, indent=2)
 

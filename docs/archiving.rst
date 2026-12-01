@@ -21,6 +21,8 @@ RCS and RDV
 All options
 -------------
 
+``camrcs init``: create an empty *data.csv* (see `Create data.csv file`_).
+
 ``camrcs up``: upload all entries in *data.csv* without a value for `date_up`.
 
 .. csv-table::
@@ -28,7 +30,7 @@ All options
    :widths: 20, 80
 
    "``-k``, ``--keep``", "Keep split archive files of target dir"
-   "``-c``, ``--csv``", "Create empty *data.csv* file in current directory"
+   "``-c``, ``--csv``", "Create an empty *data.csv* (deprecated: use ``camrcs init``)"
    "``--no-space-check``", "Do not check for free disk space in `temp_path` before creating an archive"
    "``-n``, ``--dry-run``", "Run the checks and print the commands without running them (see `Dry run`_)"
 
@@ -49,7 +51,14 @@ All options
 
 ``camrcs version``: print version and quit.
 
-All commands should be run from the directory containing *data.csv*. Each run of ``up``, ``down`` and ``usage`` writes a log file to this directory.
+``init``, ``up``, ``down``, ``usage`` and ``manifest`` use *data.csv* in the current directory. To use another one, give its path, or the directory containing it, with ``-d PATH`` or ``--data PATH``:
+
+.. code-block:: console
+
+    $ camrcs up --data path/to/data.csv
+    $ camrcs down --data path/to/storefile -t 1
+
+Each run of ``up``, ``down`` and ``usage`` writes a log file to the directory containing *data.csv*, and ``manifest`` writes *rcs_manifest.json* there.
 
 
 Create data.csv file
@@ -67,7 +76,15 @@ An empty *data.csv* file can be generated before first use:
 .. code-block:: console
 
     $ cd path/to/storefile
-    $ camrcs up --csv
+    $ camrcs init
+
+or, from any directory:
+
+.. code-block:: console
+
+    $ camrcs init --data path/to/storefile
+
+``camrcs init`` does not overwrite an existing *data.csv*. ``camrcs up --csv`` does the same, but is deprecated.
 
 `date_up`, `date_down`, `md5sum_up`, `md5sum_down`, `archive_size` and `version` are filled in by ``camrcs``. `download_dir` is only used by ``camrcs down``, so it can be added when an archive is retrieved.
 

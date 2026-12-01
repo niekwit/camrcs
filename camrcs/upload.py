@@ -12,7 +12,7 @@ import timeit
 
 import pandas as pd
 
-from camrcs import VERSION, data_csv
+from camrcs import VERSION
 from camrcs.checksums import is_md5sum, wait_for_md5sum_file
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.disk_space import dir_size, has_space
@@ -30,24 +30,11 @@ def file_size(archive):
     return convert_bytes(size)
 
 
-def up(csv, keep, space_check=True, dry_run=False):
+def up(keep, space_check=True, dry_run=False):
     """Upload data to RCS"""
     setup_logging()
     # Start total run timer
     start = timeit.default_timer()
-    # Create empty data.csv if requested
-    if csv:
-        logging.info("Creating new data.csv")
-        header = "id,crsid,project_dir,date_up,date_down,temp_path,target_dir,remote_dest_dir,chunk_size,exclude_dir,md5sum_up,md5sum_down,archive_size,download_dir,version"
-        csv_file = os.path.join(data_csv.cdir, "data.csv")
-        if not os.path.exists(csv_file):  # do not overwrite existing data.csv!
-            # write to file
-            with open(csv_file, "w") as text_file:
-                print(header, file=text_file)
-            return
-        else:
-            logging.error("data.csv already exists!")
-            sys.exit(1)
 
     # Open data.csv
     csv = read_csv()
