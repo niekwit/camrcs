@@ -14,7 +14,7 @@ Install `pigz` first:
 sudo apt-get install pigz
 ```
 
-Then install `camrcs` (requires Python 3.14 or later and `rsync`):
+Then install `camrcs` (requires Python 3.10 or later and `rsync`):
 
 ```bash
 pip install camrcs
