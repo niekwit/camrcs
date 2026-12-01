@@ -10,8 +10,8 @@ RCS and RDV
 .. csv-table::
    :header: "project_dir starts with", "Login address"
 
-   "``/rdv``", "``rdv.uis.cam.ac.uk``"
-   "``/rcs``", "``rcs.uis.cam.ac.uk``"
+   "``/rdv/``", "``rdv.uis.cam.ac.uk``"
+   "``/rcs/``", "``rcs.uis.cam.ac.uk``"
 
 ``camrcs`` stops with an error if `project_dir` starts with anything else.
 

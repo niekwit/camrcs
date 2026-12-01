@@ -35,7 +35,7 @@ Each command uses _data.csv_ in the current directory, unless another one is giv
 
 ### Uploading data
 
-First include all relevant information in _data.csv_. The login address follows from `project_dir`, which should start with `/rdv` or `/rcs`. Then run from the directory containing _data.csv_:
+First include all relevant information in _data.csv_. The login address follows from `project_dir`, which should start with `/rdv/` or `/rcs/`. Then run from the directory containing _data.csv_:
 
 ```bash
 camrcs up

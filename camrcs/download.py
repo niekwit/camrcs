@@ -12,7 +12,7 @@ import pandas as pd
 from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.disk_space import archive_bytes, has_space
-from camrcs.remote import remote_host, remote_path_is_file
+from camrcs.remote import remote_host, remote_path_is_file, service
 from camrcs.single_part_bug import has_single_part_bug
 from camrcs.utils import (
     archive_parts,
@@ -29,7 +29,7 @@ def rsync_escape(name):
 
 
 def down(keep, target, space_check=True, dry_run=False):
-    """Retrieve data from RCS"""
+    """Retrieve data from RDV or RCS"""
     setup_logging()
     # start run timer
     start = timeit.default_timer()
@@ -55,7 +55,7 @@ def down(keep, target, space_check=True, dry_run=False):
     md5sum_up = row["md5sum_up"]
 
     logging.info(
-        f"Retrieving archive {os.path.join(project_dir,remote_dest_dir)} from RCS..."
+        f"Retrieving archive {os.path.join(project_dir,remote_dest_dir)} from {service(project_dir)}..."
     )
 
     # perform some checks

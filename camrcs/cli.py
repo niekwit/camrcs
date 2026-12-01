@@ -13,7 +13,7 @@ from camrcs.usage import usage
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Management of data backups to/from Cambridge University Research Cold Storage (RCS)"
+        description="Management of data backups to/from Cambridge University Research DataVault (RDV) and Research Cold Storage (RCS)"
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -35,7 +35,7 @@ def main():
 
     # up
     up_parser = subparsers.add_parser(
-        "up", parents=[data_parser], help="Upload data to RCS"
+        "up", parents=[data_parser], help="Upload data to RDV (or RCS)"
     )
     up_parser.add_argument(
         "-k",
@@ -64,7 +64,7 @@ def main():
 
     # down
     down_parser = subparsers.add_parser(
-        "down", parents=[data_parser], help="Retrieve data from RCS"
+        "down", parents=[data_parser], help="Retrieve data from RDV or RCS"
     )
     down_parser.add_argument(
         "-k",
@@ -77,7 +77,7 @@ def main():
         "--target",
         type=int,
         required=True,
-        help="Target archive (id) to retrieve from RCS",
+        help="Target archive (id) to retrieve",
     )
     down_parser.add_argument(
         "--no-space-check",
@@ -96,8 +96,8 @@ def main():
     subparsers.add_parser(
         "usage",
         parents=[data_parser],
-        help="Print how much data has been uploaded to RCS. "
-        "Calculated from data.csv, not by connecting to the RCS server.",
+        help="Print how much data has been uploaded to RDV and RCS. "
+        "Calculated from data.csv, not by connecting to the server.",
     )
 
     # status
@@ -113,7 +113,7 @@ def main():
         "manifest",
         parents=[data_parser],
         help="Create rcs_manifest.json with all entries uploaded to RCS. "
-        "Calculated from data.csv, not by connecting to the RCS server.",
+        "Calculated from data.csv, not by connecting to the server.",
     )
 
     # version

@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "camrcs"
 version = "0.11.2"
-description = "A package for management of Cambridge Research Cold Storage backups"
+description = "A package for management of Cambridge Research DataVault (RDV) and Research Cold Storage (RCS) backups"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Niek Wit", email = "nw416@cam.ac.uk" }]
 requires-python = ">=3.10"
-dependencies = ["pandas"]
+dependencies = ["packaging", "pandas"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
