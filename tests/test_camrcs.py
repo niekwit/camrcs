@@ -745,3 +745,60 @@ def test_has_space_logs_free_and_needed_space(tmp_path, monkeypatch, caplog):
         f"Free disk space in {tmp_path}: 1.6 TB, about 8.2 GB needed for the archive"
         in caplog.text
     )
+
+
+def fail_if_called(*args, **kwargs):
+    raise AssertionError("called during a dry run")
+
+
+def test_up_dry_run_creates_and_changes_nothing(upload_dir, monkeypatch, caplog):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    before = (upload_dir.path / "data.csv").read_text()
+    monkeypatch.setattr("builtins.input", fail_if_called)
+    caplog.set_level("INFO")
+    upload.up(False, False, dry_run=True)
+
+    assert upload_dir.commands == []
+    assert list(temp_path.iterdir()) == []
+    assert (upload_dir.path / "data.csv").read_text() == before
+    assert "Dry run, would run: set -o pipefail; tar -vc" in caplog.text
+    assert "Dry run, would run: rsync" in caplog.text
+    assert f"Dry run, would run: rm -r {temp_path}/exp1.tar.gz*" in caplog.text
+
+
+def test_up_dry_run_with_archive_created_before(upload_dir, caplog):
+    temp_path = write_upload_csv(upload_dir.path, ["exp1"])
+    before = sorted(temp_path.iterdir())
+    caplog.set_level("INFO")
+    upload.up(False, False, dry_run=True)
+
+    assert upload_dir.commands == []
+    assert sorted(temp_path.iterdir()) == before  # no manifest or md5sums written
+    assert f"{temp_path}/exp1.tar.gz.manifest.json nw416@rdv" in caplog.text
+    assert pd.isnull(rows(upload_dir.path).loc[1, "date_up"])
+
+
+def test_up_dry_run_checks_space(upload_dir, monkeypatch, caplog):
+    write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)
+    upload.up(False, False, dry_run=True)
+
+    assert "Not enough disk space" in caplog.text
+    assert "Dry run, would run" not in caplog.text
+
+
+@pytest.mark.parametrize("version", ["0.11.1", "0.9.0"])
+def test_down_dry_run_retrieves_and_changes_nothing(
+    download_dir, monkeypatch, caplog, version
+):
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], version=version)
+    before = (download_dir.path / "data.csv").read_text()
+    monkeypatch.setattr(download_module, "run", fail_if_called)
+    monkeypatch.setattr(download_module, "remote_path_is_file", fail_if_called)
+    caplog.set_level("INFO")
+    download_module.down(False, 1, dry_run=True)
+
+    assert not download_dir.download.exists()
+    assert (download_dir.path / "data.csv").read_text() == before
+    for command in ["rsync -v -h -r -t", "for f in $(ls", "pigz -d "]:
+        assert f"Dry run, would run: {command}" in caplog.text

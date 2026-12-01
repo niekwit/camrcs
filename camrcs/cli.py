@@ -34,6 +34,13 @@ def main():
         action="store_true",
         help="Do not check for free disk space in temp_path before creating an archive",
     )
+    up_parser.add_argument(
+        "-n",
+        "--dry-run",
+        action="store_true",
+        help="Run the checks and print the commands without running them. "
+        "Nothing is created, uploaded or changed.",
+    )
 
     # down
     down_parser = subparsers.add_parser("down", help="Retrieve data from RCS")
@@ -50,6 +57,13 @@ def main():
         "--no-space-check",
         action="store_true",
         help="Do not check for free disk space in download_dir before retrieving",
+    )
+    down_parser.add_argument(
+        "-n",
+        "--dry-run",
+        action="store_true",
+        help="Run the checks and print the commands without running them. "
+        "Nothing is retrieved or changed.",
     )
 
     # usage
@@ -72,9 +86,9 @@ def main():
     args = parser.parse_args()
 
     if args.command == "up":
-        up(args.csv, args.keep, not args.no_space_check)
+        up(args.csv, args.keep, not args.no_space_check, args.dry_run)
     elif args.command == "down":
-        down(args.keep, args.target, not args.no_space_check)
+        down(args.keep, args.target, not args.no_space_check, args.dry_run)
     elif args.command == "usage":
         usage()
     elif args.command == "manifest":
