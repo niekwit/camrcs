@@ -71,10 +71,15 @@ def down(keep, target, space_check=True, dry_run=False):
             logging.warning(
                 "archive_size not in data.csv: free disk space cannot be checked..."
             )
-        elif not has_space(
-            download_dir, (3 if keep else 2) * archive_size, "retrieving the archive"
-        ):
-            sys.exit(1)
+        else:
+            # parts retrieved by an earlier run already take up their space
+            archive = os.path.join(
+                download_dir, f"{os.path.basename(target_dir)}.tar.gz"
+            )
+            present = sum(os.path.getsize(part) for part in archive_parts(archive))
+            needed = max((3 if keep else 2) * archive_size - present, 0)
+            if not has_space(download_dir, needed, "retrieving the archive"):
+                sys.exit(1)
 
     # create rsync command
     archive_name = f"{os.path.basename(target_dir)}.tar.gz"

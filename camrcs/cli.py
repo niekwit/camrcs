@@ -59,7 +59,7 @@ def main():
         "--dry-run",
         action="store_true",
         help="Run the checks and print the commands without running them. "
-        "Nothing is created, uploaded or changed.",
+        "Nothing is created, uploaded or changed, apart from the log file.",
     )
 
     # down
@@ -89,7 +89,7 @@ def main():
         "--dry-run",
         action="store_true",
         help="Run the checks and print the commands without running them. "
-        "Nothing is retrieved or changed.",
+        "Nothing is retrieved or changed, apart from the log file.",
     )
 
     # usage
@@ -126,6 +126,8 @@ def main():
 
     if args.command == "init":
         data_csv.init()
+    elif args.command == "up" and args.csv and args.dry_run:
+        up_parser.error("--csv cannot be used with --dry-run")
     elif args.command == "up" and args.csv:
         logging.warning("camrcs up --csv is deprecated: use camrcs init")
         data_csv.init()

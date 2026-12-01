@@ -153,7 +153,7 @@ To check new entries in *data.csv* before archiving or retrieving them:
     $ camrcs up --dry-run
     $ camrcs down -t 1 --dry-run
 
-``camrcs`` then runs its checks (`project_dir`, `target_dir`, `chunk_size` and free disk space) and prints each command it would run, without running it. It does not ask to press Enter, and does not log in, create, upload, retrieve or remove anything. *data.csv* is not changed. For entries that may be affected by the single-part upload bug, ``camrcs down --dry-run`` does not check whether `remote_dest_dir` is a file, as this needs a login, so it prints the command for a directory.
+``camrcs`` then runs its checks (`project_dir`, `target_dir`, `chunk_size` and free disk space) and prints each command it would run, without running it. It does not ask to press Enter, and does not log in, create, upload, retrieve or remove anything, apart from writing its log file (see `All options`_). *data.csv* is not changed. ``camrcs up --csv`` cannot be combined with ``--dry-run``. For entries that may be affected by the single-part upload bug, ``camrcs down --dry-run`` does not check whether `remote_dest_dir` is a file, as this needs a login, so it prints the command for a directory.
 
 
 Status
@@ -214,7 +214,7 @@ The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv
 The workflow consists of the following steps:
 
     1. Check for free disk space in `download_dir`
-        * At least twice `archive_size` must be free (three times with ``--keep``): the split files, the unpacked tar file and the extracted files each take about the archive size or more. If the size of the archive is not in *data.csv*, this check is skipped.
+        * At least twice `archive_size` must be free (three times with ``--keep``): the split files, the unpacked tar file and the extracted files each take about the archive size or more. Parts already retrieved by an earlier run are subtracted from this. If the size of the archive is not in *data.csv*, this check is skipped.
     2. Retrieval of split archive files, and for RDV also the manifest
     3. Comparison of the size and md5sum of each split file with the manifest, for RDV only
     4. Concatenation of split archive files into one archive file, removing each split file along the way

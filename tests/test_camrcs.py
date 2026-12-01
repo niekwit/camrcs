@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -1104,3 +1105,30 @@ def test_usage_adds_rcs_and_rdv_and_all_units(data_dir, monkeypatch, caplog):
 
     assert "(RCS and RDV): 2.5 GB" in caplog.text
     assert "1 uploaded entries have no archive size" in caplog.text
+
+
+def test_up_csv_cannot_be_dry_run(data_dir, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "up", "--csv", "--dry-run", "--data", str(data_dir))
+
+    assert "--csv cannot be used with --dry-run" in capsys.readouterr().err
+    assert not (data_dir / "data.csv").exists()
+
+
+def test_down_space_check_subtracts_parts_already_retrieved(download_dir, monkeypatch):
+    parts = sorted(download_dir.remote.glob("exp1.tar.gz.part-*"))
+    size = sum(part.stat().st_size for part in parts)
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], archive_bytes=str(size))
+    # enough for the rest of the retrieval (size), not for all of it (2 * size)
+    set_free_space(monkeypatch, 1.5 * size)
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+    assert not download_dir.download.exists()
+
+    download_dir.download.mkdir()
+    for part in parts:
+        shutil.copy2(part, download_dir.download)
+    download_module.down(False, 1)
+
+    assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
