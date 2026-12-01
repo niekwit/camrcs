@@ -9,12 +9,13 @@ import timeit
 
 from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
+from camrcs.disk_space import has_space, parse_size
 from camrcs.remote import remote_host, remote_path_is_file
 from camrcs.single_part_bug import has_single_part_bug
 from camrcs.utils import run, setup_logging, total_run_time
 
 
-def down(keep, target):
+def down(keep, target, space_check=True):
     """Retrieve data from RCS"""
     setup_logging()
     # start run timer
@@ -42,6 +43,19 @@ def down(keep, target):
     if type(download_dir) != str:
         logging.error("download_dir is not a valid path (no value in data.csv?)...")
         sys.exit()
+
+    # the parts, then the unpacked tar file and its extracted files each take about
+    # the archive size or more, and --keep also keeps the archive
+    if space_check:
+        archive_size = parse_size(row.get("archive_size"))
+        if archive_size is None:
+            logging.warning(
+                "archive_size not in data.csv: free disk space cannot be checked..."
+            )
+        elif not has_space(
+            download_dir, (3 if keep else 2) * archive_size, "retrieving the archive"
+        ):
+            sys.exit(1)
 
     # create rsync command
     archive_name = f"{os.path.basename(target_dir)}.tar.gz"

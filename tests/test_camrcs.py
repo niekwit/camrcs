@@ -8,7 +8,15 @@ import pandas as pd
 import pytest
 
 import camrcs
-from camrcs import checksums, data_csv, manifest, remote, single_part_bug, upload
+from camrcs import (
+    checksums,
+    data_csv,
+    disk_space,
+    manifest,
+    remote,
+    single_part_bug,
+    upload,
+)
 from camrcs import download as download_module
 
 MD5 = hashlib.md5(b"archive").hexdigest()
@@ -628,3 +636,112 @@ def test_check_parts_rejects_invalid_part_name(tmp_path):
         checksums.check_parts(str(archive), str(manifest_file))
 
     assert victim.exists()
+
+
+def test_dir_size_does_not_follow_links(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "file").write_bytes(bytes(1000))
+    (tmp_path / "link").symlink_to(tmp_path / "sub" / "file")
+
+    assert disk_space.dir_size(str(tmp_path)) == 1000 + len(
+        str(tmp_path / "sub" / "file")
+    )
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [
+        ("78.1 GB", 78.1e9),
+        ("978.0 MB", 978.0e6),
+        ("1.5 TB", 1.5e12),
+        ("12.0 KB", 12.0e3),
+        ("500.0 bytes", 500.0),
+        (float("nan"), None),
+        ("10G", None),
+    ],
+)
+def test_parse_size(size, expected):
+    assert disk_space.parse_size(size) == expected
+
+
+def test_free_space_of_path_that_does_not_exist_yet(tmp_path):
+    path = tmp_path / "not" / "created" / "yet"
+
+    assert disk_space.free_space(str(path)) == disk_space.free_space(str(tmp_path))
+
+
+def set_free_space(monkeypatch, free):
+    monkeypatch.setattr(
+        disk_space.shutil, "disk_usage", lambda path: SimpleNamespace(free=free)
+    )
+
+
+def test_up_skips_entry_without_space(upload_dir, monkeypatch):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)  # target_dir holds 5000 bytes
+    upload.up(False, True)
+
+    assert list(temp_path.iterdir()) == []
+    assert not any(c.startswith("rsync") for c in upload_dir.commands)
+    assert pd.isnull(rows(upload_dir.path).loc[1, "date_up"])
+
+
+def test_up_without_space_check(upload_dir, monkeypatch):
+    write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)
+    upload.up(False, True, space_check=False)
+
+    assert isinstance(rows(upload_dir.path).loc[1, "date_up"], str)
+
+
+def test_up_does_not_check_space_for_archive_created_before(upload_dir, monkeypatch):
+    write_upload_csv(upload_dir.path, ["exp1"])
+    set_free_space(monkeypatch, 0)
+    upload.up(False, True)
+
+    assert isinstance(rows(upload_dir.path).loc[1, "date_up"], str)
+
+
+def set_archive_size(archive_size):
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], archive_size=archive_size)
+
+
+@pytest.mark.parametrize(
+    "free, keep, retrieved",
+    [
+        (1.9e9, False, False),
+        (2.1e9, False, True),
+        (2.9e9, True, False),
+        (3.1e9, True, True),
+    ],
+)
+def test_down_checks_space(download_dir, monkeypatch, free, keep, retrieved):
+    set_archive_size("1.0 GB")
+    set_free_space(monkeypatch, free)
+
+    if retrieved:
+        download_module.down(keep, 1)
+        assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
+    else:
+        with pytest.raises(SystemExit):
+            download_module.down(keep, 1)
+        assert not download_dir.download.exists()
+
+
+def test_down_without_space_check(download_dir, monkeypatch):
+    set_archive_size("1.0 GB")
+    set_free_space(monkeypatch, 0)
+    download_module.down(False, 1, space_check=False)
+
+    assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
+
+
+def test_has_space_logs_free_and_needed_space(tmp_path, monkeypatch, caplog):
+    set_free_space(monkeypatch, 1.6e12)
+    caplog.set_level("INFO")
+
+    assert disk_space.has_space(str(tmp_path), 8.2e9, "the archive")
+    assert (
+        f"Free disk space in {tmp_path}: 1.6 TB, about 8.2 GB needed for the archive"
+        in caplog.text
+    )

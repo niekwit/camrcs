@@ -29,6 +29,11 @@ def main():
         action="store_true",
         help="Create empty data.csv file in current directory",
     )
+    up_parser.add_argument(
+        "--no-space-check",
+        action="store_true",
+        help="Do not check for free disk space in temp_path before creating an archive",
+    )
 
     # down
     down_parser = subparsers.add_parser("down", help="Retrieve data from RCS")
@@ -40,6 +45,11 @@ def main():
     )
     down_parser.add_argument(
         "-t", "--target", type=int, help="Target archive (id) to retrieve from RCS"
+    )
+    down_parser.add_argument(
+        "--no-space-check",
+        action="store_true",
+        help="Do not check for free disk space in download_dir before retrieving",
     )
 
     # usage
@@ -62,9 +72,9 @@ def main():
     args = parser.parse_args()
 
     if args.command == "up":
-        up(args.csv, args.keep)
+        up(args.csv, args.keep, not args.no_space_check)
     elif args.command == "down":
-        down(args.keep, args.target)
+        down(args.keep, args.target, not args.no_space_check)
     elif args.command == "usage":
         usage()
     elif args.command == "manifest":
