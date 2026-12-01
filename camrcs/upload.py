@@ -30,7 +30,7 @@ def file_size(archive):
     return convert_bytes(size)
 
 
-def up(csv, keep, space_check=True):
+def up(csv, keep, space_check=True, dry_run=False):
     """Upload data to RCS"""
     setup_logging()
     # Start total run timer
@@ -109,7 +109,7 @@ def up(csv, keep, space_check=True):
 
             # remove what a cancelled or failed run left behind
             for file in glob.glob(f"{archive}.part-*") + [md5sum_file]:
-                if os.path.exists(file):
+                if os.path.exists(file) and not dry_run:
                     os.remove(file)
 
             # the archive is at most about the size of target_dir (ignoring exclude_dir)
@@ -123,15 +123,18 @@ def up(csv, keep, space_check=True):
             # pipefail: a failing tar must fail the command, not only a failing split
             # md5sum runs in the background: moving its output shows when it has finished
             tar = f'set -o pipefail; tar -vc -C {target_base} {exclude} {target_name} | pigz | tee >(md5sum > "{md5sum_file}.tmp" && mv "{md5sum_file}.tmp" "{md5sum_file}") | split -b {chunk_size} - {archive}.part-'
-            logging.info(f"Running command: {tar}")
-            time.sleep(5)
+            if dry_run:
+                logging.info(f"Dry run, would run: {tar}")
+            else:
+                logging.info(f"Running command: {tar}")
+                time.sleep(5)
 
-            if run(tar):
-                md5sum_up = wait_for_md5sum_file(md5sum_file)
-                # Persist md5sum so it survives a failed rsync on re-run
-                with open(md5sum_cache, "w") as f:
-                    f.write(md5sum_up)
-                Path(os.path.join(f"{archive}.split.done")).touch()
+                if run(tar):
+                    md5sum_up = wait_for_md5sum_file(md5sum_file)
+                    # Persist md5sum so it survives a failed rsync on re-run
+                    with open(md5sum_cache, "w") as f:
+                        f.write(md5sum_up)
+                    Path(os.path.join(f"{archive}.split.done")).touch()
         else:
             logging.info(f"{archive} has been created and split before...")
             if not os.path.exists(md5sum_cache):
@@ -147,15 +150,26 @@ def up(csv, keep, space_check=True):
         # store a description of the archive alongside its parts on RDV
         manifest_file = ""
         if host == "rdv.uis.cam.ac.uk":
-            manifest_file = write_manifest(archive, index, row, md5sum_up)
+            if dry_run:
+                manifest_file = f"{archive}.manifest.json"
+                logging.info(f"Dry run, would write {manifest_file}")
+            else:
+                manifest_file = write_manifest(archive, index, row, md5sum_up)
+
+        # trailing slash: without it a single-part archive is written as a file named remote_dest_dir
+        rsync = f"rsync -v -h --progress $(ls {archive}.part-*) {manifest_file} {crsid}@{host}:{project_dir}/{remote_dest_dir}/"
+
+        if dry_run:
+            logging.info(f"Dry run, would run: {rsync}")
+            if not keep:
+                logging.info(f"Dry run, would run: rm -r {archive}*")
+            continue
 
         # wait for user input (otherwise rsync can timeout if user does not promptly enter password)
         # this should stay directly before rsync, after all slow steps
         logging.info("Transferring split archive files to RCS...")
         input("Press Enter to continue...")
 
-        # trailing slash: without it a single-part archive is written as a file named remote_dest_dir
-        rsync = f"rsync -v -h --progress $(ls {archive}.part-*) {manifest_file} {crsid}@{host}:{project_dir}/{remote_dest_dir}/"
         logging.info(f"Running command: {rsync}")
         if run(rsync):
             # update csv with md5sum hash/date
@@ -180,6 +194,10 @@ def up(csv, keep, space_check=True):
         else:
             logging.info("Keeping all split archive files...")
 
+    if dry_run:
+        logging.info(
+            "Dry run: no archives were created or uploaded, and data.csv was not changed"
+        )
     logging.info("Finished!")
 
     # display total run time

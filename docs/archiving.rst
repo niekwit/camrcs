@@ -30,6 +30,7 @@ All options
    "``-k``, ``--keep``", "Keep split archive files of target dir"
    "``-c``, ``--csv``", "Create empty *data.csv* file in current directory"
    "``--no-space-check``", "Do not check for free disk space in `temp_path` before creating an archive"
+   "``-n``, ``--dry-run``", "Run the checks and print the commands without running them (see `Dry run`_)"
 
 ``camrcs down``: retrieve one archive.
 
@@ -40,6 +41,7 @@ All options
    "``-t``, ``--target``", "Target archive (``id`` in *data.csv*) to retrieve"
    "``-k``, ``--keep``", "Keep the retrieved compressed archive (*.tar.gz*) after unpacking"
    "``--no-space-check``", "Do not check for free disk space in `download_dir` before retrieving"
+   "``-n``, ``--dry-run``", "Run the checks and print the commands without running them (see `Dry run`_)"
 
 ``camrcs usage``: print the estimated size of all uploaded archives. This is calculated from *data.csv*, without connecting to the server.
 
@@ -118,6 +120,19 @@ The workflow consists of the following steps for each directory:
         * The upload starts on request, as ``rsync`` can time out if the login is not completed promptly
     7. Uploading of split tar file, and for RDV also the manifest
     8. Removal of the local split tar files in `temp_path`, unless ``--keep`` is used
+
+
+Dry run
+-------------------------
+
+To check new entries in *data.csv* before archiving or retrieving them:
+
+.. code-block:: console
+
+    $ camrcs up --dry-run
+    $ camrcs down -t 1 --dry-run
+
+``camrcs`` then runs its checks (`project_dir`, `target_dir`, `chunk_size` and free disk space) and prints each command it would run, without running it. It does not ask to press Enter, and does not log in, create, upload, retrieve or remove anything. *data.csv* is not changed. For entries that may be affected by the single-part upload bug, ``camrcs down --dry-run`` does not check whether `remote_dest_dir` is a file, as this needs a login, so it prints the command for a directory.
 
 
 Manifests
