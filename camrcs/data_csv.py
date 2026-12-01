@@ -34,7 +34,7 @@ def set_csv_file(path):
 
 
 def data_dir():
-    """Directory of data.csv, where log files and rcs_manifest.json are written"""
+    """Directory of data.csv, where logs/ and rcs_manifest.json are written"""
     return os.path.dirname(csv_file)
 
 

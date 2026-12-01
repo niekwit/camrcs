@@ -888,7 +888,7 @@ def test_usage_with_data_logs_next_to_data_csv(data_dir, monkeypatch, caplog):
     camrcs_cli(monkeypatch, "usage", "--data", str(data_dir / "data.csv"))
 
     assert "Total estimated size of all archives on RCS: 1.5 GB" in caplog.text
-    assert os.path.dirname(handlers[0].baseFilename) == str(data_dir)
+    assert os.path.dirname(handlers[0].baseFilename) == str(data_dir / "logs")
     assert os.listdir(data_dir.parent / "cwd") == []
 
 

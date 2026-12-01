@@ -60,7 +60,7 @@ All options
     $ camrcs up --data path/to/data.csv
     $ camrcs down --data path/to/storefile -t 1
 
-Each run of ``up``, ``down`` and ``usage`` writes a log file to the directory containing *data.csv*, and ``manifest`` writes *rcs_manifest.json* there.
+Each run of ``up``, ``down`` and ``usage`` writes a log file to a *logs* folder in the directory containing *data.csv*. ``manifest`` writes *rcs_manifest.json* to the directory containing *data.csv*.
 
 
 Create data.csv file

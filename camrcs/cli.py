@@ -25,7 +25,7 @@ def main():
         metavar="PATH",
         help="data.csv to use, or the directory containing it "
         "(default: data.csv in the current directory). "
-        "Log files are written next to it.",
+        "Log files are written to logs/ next to it.",
     )
 
     # init
