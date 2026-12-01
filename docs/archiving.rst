@@ -29,6 +29,7 @@ All options
 
    "``-k``, ``--keep``", "Keep split archive files of target dir"
    "``-c``, ``--csv``", "Create empty *data.csv* file in current directory"
+   "``--no-space-check``", "Do not check for free disk space in `temp_path` before creating an archive"
 
 ``camrcs down``: retrieve one archive.
 
@@ -38,6 +39,7 @@ All options
 
    "``-t``, ``--target``", "Target archive (``id`` in *data.csv*) to retrieve"
    "``-k``, ``--keep``", "Keep the retrieved compressed archive (*.tar.gz*) after unpacking"
+   "``--no-space-check``", "Do not check for free disk space in `download_dir` before retrieving"
 
 ``camrcs usage``: print the estimated size of all uploaded archives. This is calculated from *data.csv*, without connecting to the server.
 
@@ -104,16 +106,18 @@ To archive data:
 
 The workflow consists of the following steps for each directory:
 
-    1. Creation of compressed tar file of target directory
-    2. Generation of md5sum of tar file
+    1. Check for free disk space in `temp_path`
+        * The compressed archive can be up to about the size of the target directory, so this much space must be free. Otherwise the directory is skipped. Use ``--no-space-check`` if the data compresses well enough to fit.
+    2. Creation of compressed tar file of target directory
+    3. Generation of md5sum of tar file
         * This can be used to check data integrity when retrieving the archive
-    3. Splitting of tar file into multiple parts
+    4. Splitting of tar file into multiple parts
         * The split file size can be set in *data.csv* under the *chunk_size* header
-    4. Generation of the manifest, for RDV only (see `Manifests`_)
-    5. Pressing Enter to start the upload, followed by logging in
+    5. Generation of the manifest, for RDV only (see `Manifests`_)
+    6. Pressing Enter to start the upload, followed by logging in
         * The upload starts on request, as ``rsync`` can time out if the login is not completed promptly
-    6. Uploading of split tar file, and for RDV also the manifest
-    7. Removal of the local split tar files in `temp_path`, unless ``--keep`` is used
+    7. Uploading of split tar file, and for RDV also the manifest
+    8. Removal of the local split tar files in `temp_path`, unless ``--keep`` is used
 
 
 Manifests
@@ -152,12 +156,14 @@ The value of the ``-t`` flag should correspond to the ``id`` header in *data.csv
 
 The workflow consists of the following steps:
 
-    1. Retrieval of split archive files, and for RDV also the manifest
-    2. Comparison of the size and md5sum of each split file with the manifest, for RDV only
-    3. Concatenation of split archive files into one archive file, removing each split file along the way
-    4. Generation of md5sum of assembled tar file
-    5. Comparison of md5sums (uploaded data vs retrieved data)
-    6. Extraction of compressed archive file to destination directory
-    7. Removal of compressed archive file, unless ``--keep`` is used
+    1. Check for free disk space in `download_dir`
+        * At least twice `archive_size` must be free (three times with ``--keep``): the split files, the unpacked tar file and the extracted files each take about the archive size or more. If `archive_size` is not in *data.csv*, this check is skipped.
+    2. Retrieval of split archive files, and for RDV also the manifest
+    3. Comparison of the size and md5sum of each split file with the manifest, for RDV only
+    4. Concatenation of split archive files into one archive file, removing each split file along the way
+    5. Generation of md5sum of assembled tar file
+    6. Comparison of md5sums (uploaded data vs retrieved data)
+    7. Extraction of compressed archive file to destination directory
+    8. Removal of compressed archive file, unless ``--keep`` is used
 
-If a split file is missing or incorrect in step 2, ``camrcs down`` removes the incorrect split files and stops before anything is concatenated. Run it again to retrieve them. Uploads to RCS, and uploads before version 0.11.0, have no manifest, so their split files can only be checked together in step 5. If that comparison fails, run ``camrcs down`` again: it replaces the incorrect archive.
+If a split file is missing or incorrect in step 3, ``camrcs down`` removes the incorrect split files and stops before anything is concatenated. Run it again to retrieve them. Uploads to RCS, and uploads before version 0.11.0, have no manifest, so their split files can only be checked together in step 6. If that comparison fails, run ``camrcs down`` again: it replaces the incorrect archive.

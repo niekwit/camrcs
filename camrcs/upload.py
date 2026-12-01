@@ -15,6 +15,7 @@ import pandas as pd
 from camrcs import VERSION, data_csv
 from camrcs.checksums import is_md5sum, wait_for_md5sum_file
 from camrcs.data_csv import read_csv, update_csv
+from camrcs.disk_space import dir_size, has_space
 from camrcs.manifest import write_manifest
 from camrcs.remote import remote_host
 from camrcs.utils import convert_bytes, run, setup_logging, total_run_time
@@ -29,7 +30,7 @@ def file_size(archive):
     return convert_bytes(size)
 
 
-def up(csv, keep):
+def up(csv, keep, space_check=True):
     """Upload data to RCS"""
     setup_logging()
     # Start total run timer
@@ -110,6 +111,14 @@ def up(csv, keep):
             for file in glob.glob(f"{archive}.part-*") + [md5sum_file]:
                 if os.path.exists(file):
                     os.remove(file)
+
+            # the archive is at most about the size of target_dir (ignoring exclude_dir)
+            if space_check:
+                logging.info(f"Checking free disk space in {temp_path}...")
+                if not has_space(
+                    temp_path, dir_size(target_dir), f"the archive of {target_dir}"
+                ):
+                    continue  # go to next dir if any
 
             # pipefail: a failing tar must fail the command, not only a failing split
             # md5sum runs in the background: moving its output shows when it has finished
