@@ -2,7 +2,7 @@
 Requirements
 ==============
 
-``camrcs`` requires a Unix-based operating system with Python 3.14 or later and Bash installed. The Python dependencies will be installed during installation with `pip`.
+``camrcs`` requires a Unix-based operating system with Python 3.10 or later and Bash installed. The Python dependencies will be installed during installation with `pip`.
 
 The following non-Python tools are also required:
 
