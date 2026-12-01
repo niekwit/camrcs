@@ -7,6 +7,8 @@ import shlex
 import sys
 import timeit
 
+import pandas as pd
+
 from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.disk_space import has_space, parse_size
@@ -36,7 +38,13 @@ def down(keep, target, space_check=True, dry_run=False):
     csv = read_csv()
 
     # select row with relevant information
+    if target not in csv.index:
+        logging.error(f"Entry {target} is not in data.csv: camrcs status lists the ids")
+        sys.exit(1)
     row = csv.loc[target]
+    if pd.isna(row["date_up"]):
+        logging.error(f"Entry {target} has not been uploaded yet")
+        sys.exit(1)
 
     # get info
     crsid = row["crsid"]
