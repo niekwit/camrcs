@@ -17,7 +17,7 @@ from camrcs.checksums import is_md5sum, wait_for_md5sum_file
 from camrcs.data_csv import read_csv, update_csv
 from camrcs.disk_space import dir_size, has_space
 from camrcs.manifest import write_manifest
-from camrcs.remote import remote_host
+from camrcs.remote import remote_host, service
 from camrcs.utils import (
     archive_parts,
     convert_bytes,
@@ -42,7 +42,7 @@ def archive_files(archive):
 
 
 def up(keep, space_check=True, dry_run=False):
-    """Upload data to RCS"""
+    """Upload data to RDV (or RCS)"""
     setup_logging()
     # Start total run timer
     start = timeit.default_timer()
@@ -56,9 +56,9 @@ def up(keep, space_check=True, dry_run=False):
     # Total number of archives to upload
     total = len(csv_up)
 
-    # Exit if all directories have been uploaded already to RCS
+    # Exit if all directories have been uploaded already
     if total == 0:
-        logging.warning("Nothing to upload to RCS!")
+        logging.warning("Nothing to upload!")
         return
 
     # Upload data
@@ -92,7 +92,7 @@ def up(keep, space_check=True, dry_run=False):
 
         # Tar file name
         archive = os.path.join(temp_path, f"{os.path.basename(target_dir)}.tar.gz")
-        logging.info(f"Creating archive for {target_dir} at RCS...")
+        logging.info(f"Creating archive for {target_dir} for {service(project_dir)}...")
 
         # Path where the md5sum is persisted alongside the split archive
         md5sum_cache = f"{archive}.md5sum"
@@ -178,7 +178,7 @@ def up(keep, space_check=True, dry_run=False):
 
         # wait for user input (otherwise rsync can timeout if user does not promptly enter password)
         # this should stay directly before rsync, after all slow steps
-        logging.info("Transferring split archive files to RCS...")
+        logging.info(f"Transferring split archive files to {service(project_dir)}...")
         input("Press Enter to continue...")
 
         logging.info(f"Running command: {rsync}")

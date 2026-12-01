@@ -1,10 +1,12 @@
 """Detection of archives affected by the single-part upload bug"""
 
+from packaging.version import InvalidVersion, Version
+
 from camrcs.disk_space import parse_size
 
 # Uploads by earlier versions may have stored a single-part archive as a file
 # named remote_dest_dir, instead of inside a directory of that name
-SINGLE_PART_FIX_VERSION = (0, 10, 0)
+SINGLE_PART_FIX_VERSION = Version("0.10.0")
 
 
 def has_single_part_bug(upload_version):
@@ -12,7 +14,10 @@ def has_single_part_bug(upload_version):
     if type(upload_version) != str:  # no version recorded (older data.csv)
         return True
 
-    return tuple(int(x) for x in upload_version.split(".")) < SINGLE_PART_FIX_VERSION
+    try:
+        return Version(upload_version) < SINGLE_PART_FIX_VERSION
+    except InvalidVersion:  # not a version: assume it may be affected
+        return True
 
 
 def fits_in_one_part(row):

@@ -43,18 +43,16 @@ def run(command, message=None):
         logging.info(message)
 
     try:
-        command = subprocess.run(
+        # check=True: a failing command raises CalledProcessError
+        subprocess.run(
             command,
             shell=True,
             executable="/bin/bash",  # process substitution does not work in all shells
             check=True,
         )
-        if command.returncode == 0:
-            logging.info("Done...")
+        logging.info("Done...")
 
-            return True
-        else:
-            logging.error(command.stdout)
+        return True
 
     except subprocess.CalledProcessError as error:
         logging.error(error)

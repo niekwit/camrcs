@@ -41,9 +41,12 @@ def test_remote_host(project_dir, host):
     assert remote.remote_host(project_dir) == host
 
 
-def test_remote_host_unknown_project_dir():
+@pytest.mark.parametrize(
+    "project_dir", ["/data/project/abc", "/rdvx/project/abc", "/rcs", "rdv/project/abc"]
+)
+def test_remote_host_unknown_project_dir(project_dir):
     with pytest.raises(SystemExit):
-        remote.remote_host("/data/project/abc")
+        remote.remote_host(project_dir)
 
 
 @pytest.mark.parametrize(
@@ -54,6 +57,10 @@ def test_remote_host_unknown_project_dir():
         ("0.9.0", True),
         ("0.10.0", False),
         ("0.11.0", False),
+        ("0.12.0rc1", False),
+        ("0.12.0.dev0", False),
+        ("0.9.0rc1", True),
+        ("unknown", True),
         (float("nan"), True),
         (None, True),
     ],

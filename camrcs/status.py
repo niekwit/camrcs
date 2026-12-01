@@ -3,6 +3,7 @@
 import pandas as pd
 
 from camrcs.data_csv import read_csv
+from camrcs.remote import service
 from camrcs.single_part_bug import fits_in_one_part, has_single_part_bug
 
 NOT_UPLOADED = "not uploaded"
@@ -12,13 +13,7 @@ RETRIEVED = "retrieved"
 
 def server(project_dir):
     """Storage service of project_dir, without stopping on an invalid one"""
-    if type(project_dir) == str:
-        if project_dir.startswith("/rdv"):
-            return "RDV"
-        if project_dir.startswith("/rcs"):
-            return "RCS"
-
-    return "?"
+    return service(project_dir) or "?"
 
 
 def entry_status(row):
