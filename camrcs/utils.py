@@ -14,9 +14,11 @@ from camrcs import data_csv
 
 
 def setup_logging():
-    """Logs to the screen and to a log file next to data.csv"""
+    """Logs to the screen and to a log file in logs/ next to data.csv"""
     date_time = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    log = os.path.join(data_csv.data_dir(), f"camrcs_{date_time}.log")
+    log_dir = os.path.join(data_csv.data_dir(), "logs")
+    os.makedirs(log_dir, exist_ok=True)
+    log = os.path.join(log_dir, f"camrcs_{date_time}.log")
     logging.basicConfig(
         format="%(levelname)s:%(asctime)s: %(message)s",
         level=logging.DEBUG,
