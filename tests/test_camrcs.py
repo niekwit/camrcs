@@ -1,14 +1,26 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 import camrcs
-from camrcs import checksums, data_csv, manifest, remote, single_part_bug, upload
+from camrcs import (
+    checksums,
+    data_csv,
+    disk_space,
+    manifest,
+    remote,
+    single_part_bug,
+    status,
+    upload,
+)
+from camrcs import cli, utils
 from camrcs import download as download_module
 
 MD5 = hashlib.md5(b"archive").hexdigest()
@@ -30,9 +42,12 @@ def test_remote_host(project_dir, host):
     assert remote.remote_host(project_dir) == host
 
 
-def test_remote_host_unknown_project_dir():
+@pytest.mark.parametrize(
+    "project_dir", ["/data/project/abc", "/rdvx/project/abc", "/rcs", "rdv/project/abc"]
+)
+def test_remote_host_unknown_project_dir(project_dir):
     with pytest.raises(SystemExit):
-        remote.remote_host("/data/project/abc")
+        remote.remote_host(project_dir)
 
 
 @pytest.mark.parametrize(
@@ -43,6 +58,10 @@ def test_remote_host_unknown_project_dir():
         ("0.9.0", True),
         ("0.10.0", False),
         ("0.11.0", False),
+        ("0.12.0rc1", False),
+        ("0.12.0.dev0", False),
+        ("0.9.0rc1", True),
+        ("unknown", True),
         (float("nan"), True),
         (None, True),
     ],
@@ -90,7 +109,7 @@ def write_upload_csv(path, names):
 def upload_dir(tmp_path, monkeypatch):
     """Runs camrcs in a temporary directory, without any transfers"""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(data_csv, "cdir", str(tmp_path))
+    monkeypatch.setattr(data_csv, "csv_file", str(tmp_path / "data.csv"))
     monkeypatch.setattr("builtins.input", lambda *args: "")
     run = upload.run
     commands = []
@@ -107,7 +126,7 @@ def upload_dir(tmp_path, monkeypatch):
 def test_up_records_upload_in_empty_columns(upload_dir):
     # pandas>=3 does not allow strings to be written to columns read as floats
     write_upload_csv(upload_dir.path, ["exp1"])
-    upload.up(False, False)
+    upload.up(False)
 
     row = pd.read_csv("data.csv").iloc[0]
     assert row["md5sum_up"] == MD5
@@ -117,7 +136,7 @@ def test_up_records_upload_in_empty_columns(upload_dir):
 
 def test_up_uses_trailing_slash(upload_dir):
     write_upload_csv(upload_dir.path, ["exp1"])
-    upload.up(False, False)
+    upload.up(False)
 
     rsync = next(c for c in upload_dir.commands if c.startswith("rsync"))
     assert rsync.endswith("nw416@rdv.uis.cam.ac.uk:/rdv/project/abc/ngsdata/exp1/")
@@ -125,14 +144,14 @@ def test_up_uses_trailing_slash(upload_dir):
 
 def test_up_removes_archives_of_all_entries(upload_dir):
     temp_path = write_upload_csv(upload_dir.path, ["exp1", "exp2"])
-    upload.up(False, False)
+    upload.up(False)
 
     assert list(temp_path.iterdir()) == []
 
 
 def test_up_keep(upload_dir):
     temp_path = write_upload_csv(upload_dir.path, ["exp1", "exp2"])
-    upload.up(False, True)
+    upload.up(True)
 
     assert len(list(temp_path.iterdir())) == 10  # including manifests and md5sums
 
@@ -152,7 +171,7 @@ def test_update_csv_keeps_changes_made_during_run(upload_dir, monkeypatch):
         return run_without_transfer(command, message)
 
     monkeypatch.setattr(upload, "run", edit_during_transfer)
-    upload.up(False, False)
+    upload.up(False)
 
     csv = rows(upload_dir.path)
     assert csv.loc[2, "target_dir"] == "/added"
@@ -196,7 +215,7 @@ def test_update_csv_adds_missing_column(upload_dir):
 def test_up_uploads_manifest_to_rdv(upload_dir):
     temp_path = write_upload_csv(upload_dir.path, ["exp1"])
     (temp_path / "exp1.tar.gz.part-aa").write_text("data")
-    upload.up(False, True)
+    upload.up(True)
 
     manifest_file = temp_path / "exp1.tar.gz.manifest.json"
     manifest = json.loads(manifest_file.read_text())
@@ -216,7 +235,7 @@ def test_up_does_not_write_manifest_for_rcs(upload_dir):
     temp_path = write_upload_csv(upload_dir.path, ["exp1"])
     csv_file = upload_dir.path / "data.csv"
     csv_file.write_text(csv_file.read_text().replace("/rdv/", "/rcs/"))
-    upload.up(False, True)
+    upload.up(True)
 
     assert not (temp_path / "exp1.tar.gz.manifest.json").exists()
 
@@ -247,17 +266,41 @@ def test_manifest_contains_uploaded_rcs_entries(upload_dir):
 
 
 @pytest.mark.parametrize(
-    "archive_size, chunk_size, expected",
+    "archive_size, archive_bytes, chunk_size, expected",
     [
-        ("1.1 GB", "1G", True),  # may be 1.06 GB, which fits in a 1G chunk
-        ("1.2 GB", "1G", False),
-        ("978.0 MB", "1G", True),
-        ("203.2 GB", "300G", True),
-        (float("nan"), "1G", True),
+        ("1.1 GB", None, "1G", True),  # may be 1.06 GB, which fits in a 1G chunk
+        ("1.2 GB", None, "1G", False),
+        ("978.0 MB", None, "1G", True),
+        ("203.2 GB", None, "300G", True),
+        ("512.0 KB", None, "1M", True),
+        (float("nan"), None, "1G", True),
+        ("1.1 GB", "1100000000", "1G", False),  # exact size is used when recorded
+        ("1.1 GB", "1050000000", "1G", True),
+        ("1.1 GB", None, float("nan"), True),
     ],
 )
-def test_fits_in_one_part(archive_size, chunk_size, expected):
-    assert single_part_bug.fits_in_one_part(archive_size, chunk_size) == expected
+def test_fits_in_one_part(archive_size, archive_bytes, chunk_size, expected):
+    row = pd.Series(
+        {
+            "archive_size": archive_size,
+            "archive_bytes": archive_bytes,
+            "chunk_size": chunk_size,
+        }
+    )
+    assert single_part_bug.fits_in_one_part(row) == expected
+
+
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        ({"archive_size": "1.1 GB", "archive_bytes": "1098765432"}, 1098765432),
+        ({"archive_size": "1.1 GB", "archive_bytes": float("nan")}, 1.1e9),
+        ({"archive_size": "1.1 GB"}, 1.1e9),  # data.csv without archive_bytes
+        ({"archive_size": float("nan"), "archive_bytes": float("nan")}, None),
+    ],
+)
+def test_archive_bytes(row, expected):
+    assert disk_space.archive_bytes(pd.Series(row)) == expected
 
 
 def test_update_csv_does_not_recreate_deleted_entry(upload_dir):
@@ -293,7 +336,7 @@ def test_up_keeps_archive_if_entry_changed_during_upload(upload_dir, monkeypatch
         return run_without_transfer(command, message)
 
     monkeypatch.setattr(upload, "run", edit_during_transfer)
-    upload.up(False, False)
+    upload.up(False)
 
     # the changed entry is not recorded or removed, the next entry continues as usual
     csv = rows(upload_dir.path)
@@ -323,7 +366,7 @@ def test_up_asks_for_enter_directly_before_rsync(upload_dir, monkeypatch):
     monkeypatch.setattr(checksums, "md5", record_md5)
     monkeypatch.setattr(upload, "run", record_rsync)
     monkeypatch.setattr("builtins.input", lambda *args: steps.append("enter"))
-    upload.up(False, False)
+    upload.up(False)
 
     assert steps == ["md5", "enter", "rsync"]
 
@@ -399,7 +442,7 @@ def test_part_md5sums_ignores_saved_md5sum_of_recreated_part(tmp_path, monkeypat
 
 def test_up_does_not_upload_saved_md5sums_and_removes_them(upload_dir):
     temp_path = write_upload_csv(upload_dir.path, ["exp1"])
-    upload.up(False, False)
+    upload.up(False)
 
     rsync = next(c for c in upload_dir.commands if c.startswith("rsync"))
     assert "part_md5sums" not in rsync
@@ -422,12 +465,22 @@ def write_new_upload_csv(path, chunk_size="1K"):
 
 def test_up_records_md5sum_of_created_archive(upload_dir):
     temp_path = write_new_upload_csv(upload_dir.path)
-    upload.up(False, True)
+    upload.up(True)
 
     parts = sorted(temp_path.glob("exp1.tar.gz.part-*"))
     assert len(parts) > 1
     archive = b"".join(part.read_bytes() for part in parts)
     assert rows(upload_dir.path).loc[1, "md5sum_up"] == hashlib.md5(archive).hexdigest()
+
+
+def test_up_records_archive_bytes(upload_dir):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    upload.up(True)
+
+    size = sum(part.stat().st_size for part in temp_path.glob("exp1.tar.gz.part-*"))
+    row = rows(upload_dir.path).loc[1]
+    assert row["archive_bytes"] == size
+    assert row["archive_size"] == utils.convert_bytes(size)  # e.g. 5.1 KB
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
@@ -439,7 +492,7 @@ def test_up_stops_if_tar_fails(upload_dir):
     unreadable.chmod(0)
 
     with pytest.raises(SystemExit):
-        upload.up(False, True)
+        upload.up(True)
 
     assert not (temp_path / "exp1.tar.gz.split.done").exists()
     assert not any(c.startswith("rsync") for c in upload_dir.commands)
@@ -449,7 +502,7 @@ def test_up_stops_if_chunk_size_is_missing(upload_dir):
     write_new_upload_csv(upload_dir.path, chunk_size="")
 
     with pytest.raises(ValueError):
-        upload.up(False, True)
+        upload.up(True)
 
 
 def test_up_stops_if_saved_md5sum_is_invalid(upload_dir):
@@ -457,7 +510,7 @@ def test_up_stops_if_saved_md5sum_is_invalid(upload_dir):
     (temp_path / "exp1.tar.gz.md5sum").write_text("")
 
     with pytest.raises(SystemExit):
-        upload.up(False, True)
+        upload.up(True)
 
     assert not any(c.startswith("rsync") for c in upload_dir.commands)
 
@@ -484,7 +537,7 @@ def test_wait_for_md5sum_file_stops_if_not_written(tmp_path, monkeypatch):
 def download_dir(tmp_path, monkeypatch):
     """Runs camrcs down with an RDV upload of exp1 in a local directory"""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(data_csv, "cdir", str(tmp_path))
+    monkeypatch.setattr(data_csv, "csv_file", str(tmp_path / "data.csv"))
 
     # archive of exp1, split into parts on "RDV"
     data = tmp_path / "data" / "exp1"
@@ -628,3 +681,454 @@ def test_check_parts_rejects_invalid_part_name(tmp_path):
         checksums.check_parts(str(archive), str(manifest_file))
 
     assert victim.exists()
+
+
+def test_dir_size_does_not_follow_links(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "file").write_bytes(bytes(1000))
+    (tmp_path / "link").symlink_to(tmp_path / "sub" / "file")
+
+    assert disk_space.dir_size(str(tmp_path)) == 1000 + len(
+        str(tmp_path / "sub" / "file")
+    )
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [
+        ("78.1 GB", 78.1e9),
+        ("978.0 MB", 978.0e6),
+        ("1.5 TB", 1.5e12),
+        ("12.0 KB", 12.0e3),
+        ("500.0 bytes", 500.0),
+        (float("nan"), None),
+        ("10G", None),
+    ],
+)
+def test_parse_size(size, expected):
+    assert disk_space.parse_size(size) == expected
+
+
+def test_free_space_of_path_that_does_not_exist_yet(tmp_path):
+    path = tmp_path / "not" / "created" / "yet"
+
+    assert disk_space.free_space(str(path)) == disk_space.free_space(str(tmp_path))
+
+
+def set_free_space(monkeypatch, free):
+    monkeypatch.setattr(
+        disk_space.shutil, "disk_usage", lambda path: SimpleNamespace(free=free)
+    )
+
+
+def test_up_skips_entry_without_space(upload_dir, monkeypatch):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)  # target_dir holds 5000 bytes
+    upload.up(True)
+
+    assert list(temp_path.iterdir()) == []
+    assert not any(c.startswith("rsync") for c in upload_dir.commands)
+    assert pd.isnull(rows(upload_dir.path).loc[1, "date_up"])
+
+
+def test_up_without_space_check(upload_dir, monkeypatch):
+    write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)
+    upload.up(True, space_check=False)
+
+    assert isinstance(rows(upload_dir.path).loc[1, "date_up"], str)
+
+
+def test_up_does_not_check_space_for_archive_created_before(upload_dir, monkeypatch):
+    write_upload_csv(upload_dir.path, ["exp1"])
+    set_free_space(monkeypatch, 0)
+    upload.up(True)
+
+    assert isinstance(rows(upload_dir.path).loc[1, "date_up"], str)
+
+
+def set_archive_size(archive_size):
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], archive_size=archive_size)
+
+
+@pytest.mark.parametrize(
+    "free, keep, retrieved",
+    [
+        (1.9e9, False, False),
+        (2.1e9, False, True),
+        (2.9e9, True, False),
+        (3.1e9, True, True),
+    ],
+)
+def test_down_checks_space(download_dir, monkeypatch, free, keep, retrieved):
+    set_archive_size("1.0 GB")
+    set_free_space(monkeypatch, free)
+
+    if retrieved:
+        download_module.down(keep, 1)
+        assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
+    else:
+        with pytest.raises(SystemExit):
+            download_module.down(keep, 1)
+        assert not download_dir.download.exists()
+
+
+def test_down_without_space_check(download_dir, monkeypatch):
+    set_archive_size("1.0 GB")
+    set_free_space(monkeypatch, 0)
+    download_module.down(False, 1, space_check=False)
+
+    assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
+
+
+def test_has_space_logs_free_and_needed_space(tmp_path, monkeypatch, caplog):
+    set_free_space(monkeypatch, 1.6e12)
+    caplog.set_level("INFO")
+
+    assert disk_space.has_space(str(tmp_path), 8.2e9, "the archive")
+    assert (
+        f"Free disk space in {tmp_path}: 1.6 TB, about 8.2 GB needed for the archive"
+        in caplog.text
+    )
+
+
+def fail_if_called(*args, **kwargs):
+    raise AssertionError("called during a dry run")
+
+
+def test_up_dry_run_creates_and_changes_nothing(upload_dir, monkeypatch, caplog):
+    temp_path = write_new_upload_csv(upload_dir.path)
+    before = (upload_dir.path / "data.csv").read_text()
+    monkeypatch.setattr("builtins.input", fail_if_called)
+    caplog.set_level("INFO")
+    upload.up(False, dry_run=True)
+
+    assert upload_dir.commands == []
+    assert list(temp_path.iterdir()) == []
+    assert (upload_dir.path / "data.csv").read_text() == before
+    assert "Dry run, would run: set -o pipefail; tar -vc" in caplog.text
+    assert "Dry run, would run: rsync" in caplog.text
+    assert f"Dry run, would remove the parts of {temp_path}/exp1.tar.gz" in caplog.text
+
+
+def test_up_dry_run_with_archive_created_before(upload_dir, caplog):
+    temp_path = write_upload_csv(upload_dir.path, ["exp1"])
+    before = sorted(temp_path.iterdir())
+    caplog.set_level("INFO")
+    upload.up(False, dry_run=True)
+
+    assert upload_dir.commands == []
+    assert sorted(temp_path.iterdir()) == before  # no manifest or md5sums written
+    assert f"{temp_path}/exp1.tar.gz.manifest.json nw416@rdv" in caplog.text
+    assert pd.isnull(rows(upload_dir.path).loc[1, "date_up"])
+
+
+def test_up_dry_run_checks_space(upload_dir, monkeypatch, caplog):
+    write_new_upload_csv(upload_dir.path)
+    set_free_space(monkeypatch, 1000)
+    upload.up(False, dry_run=True)
+
+    assert "Not enough disk space" in caplog.text
+    assert "Dry run, would run" not in caplog.text
+
+
+@pytest.mark.parametrize("version", ["0.11.1", "0.9.0"])
+def test_down_dry_run_retrieves_and_changes_nothing(
+    download_dir, monkeypatch, caplog, version
+):
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], version=version)
+    before = (download_dir.path / "data.csv").read_text()
+    monkeypatch.setattr(download_module, "run", fail_if_called)
+    monkeypatch.setattr(download_module, "remote_path_is_file", fail_if_called)
+    caplog.set_level("INFO")
+    download_module.down(False, 1, dry_run=True)
+
+    assert not download_dir.download.exists()
+    assert (download_dir.path / "data.csv").read_text() == before
+    for command in ["rsync -v -h -s -r -t", "for f in ", "pigz -d "]:
+        assert f"Dry run, would run: {command}" in caplog.text
+
+
+@pytest.fixture
+def data_dir(tmp_path, monkeypatch):
+    """A directory for data.csv, while camrcs runs from another directory"""
+    (tmp_path / "cwd").mkdir()
+    monkeypatch.chdir(tmp_path / "cwd")
+    monkeypatch.setattr(data_csv, "csv_file", str(tmp_path / "cwd" / "data.csv"))
+    data = tmp_path / "data"
+    data.mkdir()
+
+    return data
+
+
+def camrcs_cli(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["camrcs", *args])
+    cli.main()
+
+
+def test_init_creates_empty_data_csv(data_dir, monkeypatch):
+    monkeypatch.chdir(data_dir)
+    monkeypatch.setattr(data_csv, "csv_file", str(data_dir / "data.csv"))
+    camrcs_cli(monkeypatch, "init")
+
+    assert (data_dir / "data.csv").read_text() == data_csv.HEADER + "\n"
+    assert data_csv.read_csv().empty
+
+
+@pytest.mark.parametrize("path", ["data", "data/data.csv", "data/backups.csv"])
+def test_init_with_data(data_dir, monkeypatch, path):
+    camrcs_cli(monkeypatch, "init", "--data", str(data_dir.parent / path))
+    csv_file = data_dir.parent / path
+    if csv_file.is_dir():
+        csv_file = csv_file / "data.csv"
+
+    assert csv_file.read_text() == data_csv.HEADER + "\n"
+    assert data_csv.csv_file == str(csv_file)
+    assert not (data_dir.parent / "cwd" / "data.csv").exists()
+
+
+def test_init_does_not_overwrite_data_csv(data_dir, monkeypatch):
+    (data_dir / "data.csv").write_text("keep")
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "init", "-d", str(data_dir))
+
+    assert (data_dir / "data.csv").read_text() == "keep"
+
+
+def test_init_needs_existing_directory(data_dir, monkeypatch):
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "init", "--data", str(data_dir / "new" / "data.csv"))
+
+    assert not (data_dir / "new").exists()
+
+
+def test_up_csv_is_deprecated_alias_of_init(data_dir, monkeypatch, caplog):
+    camrcs_cli(monkeypatch, "up", "--csv", "--data", str(data_dir))
+
+    assert (data_dir / "data.csv").read_text() == data_csv.HEADER + "\n"
+    assert "deprecated: use camrcs init" in caplog.text
+
+
+def test_missing_data_csv_is_reported(data_dir, caplog):
+    with pytest.raises(SystemExit):
+        data_csv.read_csv()
+
+    assert "create it with camrcs init, or give its path with --data" in caplog.text
+
+
+def test_usage_with_data_logs_next_to_data_csv(data_dir, monkeypatch, caplog):
+    (data_dir / "data.csv").write_text(
+        f"{HEADER}\n1,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp1,ngsdata/exp1,1K,,{MD5},,1.5 GB,,0.11.1\n"
+    )
+    handlers = []
+    monkeypatch.setattr(
+        utils.logging,
+        "basicConfig",
+        lambda **kwargs: handlers.extend(kwargs["handlers"]),
+    )
+    caplog.set_level("INFO")
+    camrcs_cli(monkeypatch, "usage", "--data", str(data_dir / "data.csv"))
+
+    assert (
+        "Total estimated size of all uploaded archives (RCS and RDV): 1.5 GB"
+        in caplog.text
+    )
+    assert os.path.dirname(handlers[0].baseFilename) == str(data_dir / "logs")
+    assert os.listdir(data_dir.parent / "cwd") == []
+
+
+def test_manifest_with_data_is_written_next_to_data_csv(data_dir, monkeypatch):
+    (data_dir / "data.csv").write_text(HEADER + "\n")
+    camrcs_cli(monkeypatch, "manifest", "--data", str(data_dir))
+
+    assert (data_dir / "rcs_manifest.json").exists()
+
+
+def test_status(data_dir, monkeypatch, capsys):
+    (data_dir / "data.csv").write_text(
+        f"{HEADER}\n"
+        "1,nw416,/rdv/project/abc,,,/tmp/,/home/exp1,ngsdata/exp1,1G,,,,,,\n"
+        f"2,nw416,/rdv/project/abc,2026-11-02 10:00:00+00:00,,/tmp/,/home/exp2,ngsdata/exp2,1G,,{MD5},,2.5 GB,,0.11.1\n"
+        f"3,nw416,/rcs/project/abc,2024-01-05 10:00:00+00:00,2026-11-03 10:00:00+00:00,/tmp/,/home/exp3,ngsdata/exp3,1G,,{MD5},{MD5},2.5 GB,/home/down,0.9.0\n"
+        f"4,nw416,/rcs/project/abc,2024-01-05 10:00:00+00:00,,/tmp/,/home/exp4,ngsdata/exp4,1G,,{MD5},,500.0 MB,,0.9.0\n"
+    )
+    camrcs_cli(monkeypatch, "status", "--data", str(data_dir))
+    lines = capsys.readouterr().out.splitlines()
+
+    assert lines[0].split() == [
+        "id",
+        "status",
+        "date",
+        "server",
+        "size",
+        "target_dir",
+        "note",
+    ]
+    assert lines[1].split()[:5] == ["1", "not", "uploaded", "RDV", "/home/exp1"]
+    assert lines[1].endswith("camrcs up uploads it")
+    assert lines[2].split() == [
+        "2",
+        "uploaded",
+        "2026-11-02",
+        "RDV",
+        "2.5",
+        "GB",
+        "/home/exp2",
+    ]
+    assert lines[3].split() == [
+        "3",
+        "retrieved",
+        "2026-11-03",
+        "RCS",
+        "2.5",
+        "GB",
+        "/home/exp3",
+    ]
+    assert lines[4].endswith("may be stored as a single file")
+    assert "4 entries: 1 not uploaded, 2 uploaded, 1 retrieved" in lines
+    assert lines[-1].startswith("1 may be stored as a single file")
+    assert os.listdir(data_dir) == ["data.csv"]  # no log file
+
+
+def test_status_without_entries(data_dir, monkeypatch, capsys):
+    (data_dir / "data.csv").write_text(HEADER + "\n")
+    camrcs_cli(monkeypatch, "status", "--data", str(data_dir))
+
+    assert capsys.readouterr().out == "data.csv has no entries\n"
+
+
+def test_status_with_invalid_project_dir(data_dir):
+    row = {"project_dir": "/home/abc", "date_up": float("nan"), "chunk_size": "1G"}
+
+    assert status.server(row["project_dir"]) == "?"
+    assert status.entry_status(row)[0] == status.NOT_UPLOADED
+
+
+def test_up_and_down_with_special_characters_in_paths(tmp_path, monkeypatch):
+    # spaces, quotes, $(...) and glob characters in each path
+    name = "exp 1 'x' $(touch pwned) [a]"
+    target_dir = tmp_path / "my data $HOME" / name
+    target_dir.mkdir(parents=True)
+    (target_dir / "data.txt").write_bytes(DATA)
+    temp_path = tmp_path / "tmp dir [1]"
+    temp_path.mkdir()
+    download = tmp_path / "down load $USER" / "exp*"
+    download.parent.mkdir()  # rsync only creates the last directory
+    remote = tmp_path / "rdv"
+    (remote / "ngs data").mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {
+                **{column: "" for column in HEADER.split(",")},
+                "id": 1,
+                "crsid": "nw416",
+                "project_dir": "/rdv/project/abc",
+                "temp_path": f"{temp_path}/",
+                "target_dir": str(target_dir),
+                "remote_dest_dir": f"ngs data/{name}",
+                "chunk_size": "1K",
+                "download_dir": str(download),
+            }
+        ]
+    ).to_csv(tmp_path / "data.csv", index=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(data_csv, "csv_file", str(tmp_path / "data.csv"))
+    monkeypatch.setattr("builtins.input", lambda *args: "")
+
+    # transfer to and from a local directory instead of RDV
+    for module in [upload, download_module]:
+        run = module.run
+
+        def run_locally(command, message=None, run=run):
+            command = command.replace(
+                "nw416@rdv.uis.cam.ac.uk:/rdv/project/abc", str(remote)
+            )
+            return run(command, message)
+
+        monkeypatch.setattr(module, "run", run_locally)
+
+    upload.up(False)
+
+    uploaded = remote / "ngs data" / name
+    assert len(list(uploaded.glob("*.part-*"))) > 1
+    assert (uploaded / f"{name}.tar.gz.manifest.json").exists()
+    assert list(temp_path.iterdir()) == [temp_path / f"md5sum_{name}.txt"]
+
+    download_module.down(False, 1)
+
+    assert (download / name / "data.txt").read_bytes() == DATA
+    assert rows(tmp_path).loc[1, "md5sum_down"] == rows(tmp_path).loc[1, "md5sum_up"]
+    assert not any(path.name == "pwned" for path in tmp_path.rglob("*"))
+    assert not (tmp_path / "pwned").exists()
+
+
+def test_rsync_escape():
+    assert download_module.rsync_escape("a[1]*?\\b") == "a\\[1\\]\\*\\?\\\\b"
+
+
+def test_down_needs_target(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "down")
+
+    assert (
+        "the following arguments are required: -t/--target" in capsys.readouterr().err
+    )
+
+
+def test_down_with_unknown_target(download_dir, caplog):
+    with pytest.raises(SystemExit):
+        download_module.down(False, 99)
+
+    assert "Entry 99 is not in data.csv" in caplog.text
+
+
+def test_down_entry_not_uploaded(upload_dir, caplog):
+    write_upload_csv(upload_dir.path, ["exp1"])
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+
+    assert "Entry 1 has not been uploaded yet" in caplog.text
+
+
+def test_usage_adds_rcs_and_rdv_and_all_units(data_dir, monkeypatch, caplog):
+    (data_dir / "data.csv").write_text(
+        f"{data_csv.HEADER}\n"
+        "1,nw416,/rcs/project/abc,2024,,/tmp/,/home/exp1,ngsdata/exp1,1G,,,,1.5 GB,,0.9.0,\n"
+        "2,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp2,ngsdata/exp2,1G,,,,1.0 GB,,0.12.0,1000000000\n"
+        "3,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp3,ngsdata/exp3,1G,,,,500.0 KB,,0.12.0,500000\n"
+        "4,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp4,ngsdata/exp4,1G,,,,900.0 bytes,,0.12.0,900\n"
+        "5,nw416,/rdv/project/abc,2026,,/tmp/,/home/exp5,ngsdata/exp5,1G,,,,,,0.9.0,\n"
+        "6,nw416,/rdv/project/abc,,,/tmp/,/home/exp6,ngsdata/exp6,1G,,,,,,,\n"
+    )
+    caplog.set_level("INFO")
+    camrcs_cli(monkeypatch, "usage", "--data", str(data_dir))
+
+    assert "(RCS and RDV): 2.5 GB" in caplog.text
+    assert "1 uploaded entries have no archive size" in caplog.text
+
+
+def test_up_csv_cannot_be_dry_run(data_dir, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        camrcs_cli(monkeypatch, "up", "--csv", "--dry-run", "--data", str(data_dir))
+
+    assert "--csv cannot be used with --dry-run" in capsys.readouterr().err
+    assert not (data_dir / "data.csv").exists()
+
+
+def test_down_space_check_subtracts_parts_already_retrieved(download_dir, monkeypatch):
+    parts = sorted(download_dir.remote.glob("exp1.tar.gz.part-*"))
+    size = sum(part.stat().st_size for part in parts)
+    data_csv.update_csv(1, data_csv.read_csv().loc[1], archive_bytes=str(size))
+    # enough for the rest of the retrieval (size), not for all of it (2 * size)
+    set_free_space(monkeypatch, 1.5 * size)
+
+    with pytest.raises(SystemExit):
+        download_module.down(False, 1)
+    assert not download_dir.download.exists()
+
+    download_dir.download.mkdir()
+    for part in parts:
+        shutil.copy2(part, download_dir.download)
+    download_module.down(False, 1)
+
+    assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA

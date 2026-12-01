@@ -1,16 +1,24 @@
 """Helpers shared by the commands: logging, shell commands and formatting"""
 
 from datetime import datetime
+import glob
 import logging
+import os
+import shlex
 import subprocess
 import sys
 import time
 import timeit
 
+from camrcs import data_csv
+
 
 def setup_logging():
+    """Logs to the screen and to a log file in logs/ next to data.csv"""
     date_time = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    log = f"camrcs_{date_time}.log"
+    log_dir = os.path.join(data_csv.data_dir(), "logs")
+    os.makedirs(log_dir, exist_ok=True)
+    log = os.path.join(log_dir, f"camrcs_{date_time}.log")
     logging.basicConfig(
         format="%(levelname)s:%(asctime)s: %(message)s",
         level=logging.DEBUG,
@@ -19,24 +27,32 @@ def setup_logging():
     )
 
 
+def archive_parts(archive):
+    """Parts of a split archive, in order (archive may contain glob characters)"""
+    return sorted(glob.glob(f"{glob.escape(archive)}.part-*"))
+
+
+def parts_pattern(archive):
+    """Shell pattern for the parts of a split archive: quoted, except for the *"""
+    return f"{shlex.quote(f'{archive}.part-')}*"
+
+
 def run(command, message=None):
     """Runs shell commands with exception handling"""
     if message:
         logging.info(message)
 
     try:
-        command = subprocess.run(
+        # check=True: a failing command raises CalledProcessError
+        subprocess.run(
             command,
             shell=True,
             executable="/bin/bash",  # process substitution does not work in all shells
             check=True,
         )
-        if command.returncode == 0:
-            logging.info("Done...")
+        logging.info("Done...")
 
-            return True
-        else:
-            logging.error(command.stdout)
+        return True
 
     except subprocess.CalledProcessError as error:
         logging.error(error)

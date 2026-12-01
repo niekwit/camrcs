@@ -17,6 +17,12 @@ def json_value(value):
     return value if type(value) == str else None
 
 
+def exact_bytes(row):
+    """archive_bytes of an entry for JSON, which entries uploaded before camrcs 0.12.0 do not have"""
+    value = row.get("archive_bytes")
+    return int(value) if type(value) == str else None
+
+
 def write_manifest(archive, entry, row, md5sum_up):
     """Writes a manifest describing an archive, to be stored alongside its parts"""
     parts = part_md5sums(archive)
@@ -67,16 +73,16 @@ def rcs_manifest():
                 "camrcs_version": json_value(version),
                 "md5sum_up": json_value(row["md5sum_up"]),
                 "archive_size": json_value(archive_size),
+                "archive_bytes": exact_bytes(row),
                 "chunk_size": json_value(chunk_size),
                 # remote_dest_dir may be the archive itself: this needs checking on the server
                 "may_be_stored_as_file": bool(
-                    has_single_part_bug(version)
-                    and fits_in_one_part(archive_size, chunk_size)
+                    has_single_part_bug(version) and fits_in_one_part(row)
                 ),
             }
         )
 
-    manifest_file = os.path.join(data_csv.cdir, "rcs_manifest.json")
+    manifest_file = os.path.join(data_csv.data_dir(), "rcs_manifest.json")
     with open(manifest_file, "w") as f:
         json.dump(entries, f, indent=2)
 

@@ -1,21 +1,35 @@
 """camrcs down: retrieve and unpack an archive"""
 
 from datetime import datetime
-import glob
 import logging
 import os
+import shlex
 import sys
 import timeit
 
+import pandas as pd
+
 from camrcs.checksums import check_parts, md5
 from camrcs.data_csv import read_csv, update_csv
-from camrcs.remote import remote_host, remote_path_is_file
+from camrcs.disk_space import archive_bytes, has_space
+from camrcs.remote import remote_host, remote_path_is_file, service
 from camrcs.single_part_bug import has_single_part_bug
-from camrcs.utils import run, setup_logging, total_run_time
+from camrcs.utils import (
+    archive_parts,
+    parts_pattern,
+    run,
+    setup_logging,
+    total_run_time,
+)
 
 
-def down(keep, target):
-    """Retrieve data from RCS"""
+def rsync_escape(name):
+    """Escapes the characters that rsync filter patterns treat as wildcards"""
+    return "".join(f"\\{c}" if c in "[]*?\\" else c for c in name)
+
+
+def down(keep, target, space_check=True, dry_run=False):
+    """Retrieve data from RDV or RCS"""
     setup_logging()
     # start run timer
     start = timeit.default_timer()
@@ -24,7 +38,13 @@ def down(keep, target):
     csv = read_csv()
 
     # select row with relevant information
+    if target not in csv.index:
+        logging.error(f"Entry {target} is not in data.csv: camrcs status lists the ids")
+        sys.exit(1)
     row = csv.loc[target]
+    if pd.isna(row["date_up"]):
+        logging.error(f"Entry {target} has not been uploaded yet")
+        sys.exit(1)
 
     # get info
     crsid = row["crsid"]
@@ -35,7 +55,7 @@ def down(keep, target):
     md5sum_up = row["md5sum_up"]
 
     logging.info(
-        f"Retrieving archive {os.path.join(project_dir,remote_dest_dir)} from RCS..."
+        f"Retrieving archive {os.path.join(project_dir,remote_dest_dir)} from {service(project_dir)}..."
     )
 
     # perform some checks
@@ -43,33 +63,75 @@ def down(keep, target):
         logging.error("download_dir is not a valid path (no value in data.csv?)...")
         sys.exit()
 
+    # the parts, then the unpacked tar file and its extracted files each take about
+    # the archive size or more, and --keep also keeps the archive
+    if space_check:
+        archive_size = archive_bytes(row)
+        if archive_size is None:
+            logging.warning(
+                "archive_size not in data.csv: free disk space cannot be checked..."
+            )
+        else:
+            # parts retrieved by an earlier run already take up their space
+            archive = os.path.join(
+                download_dir, f"{os.path.basename(target_dir)}.tar.gz"
+            )
+            present = sum(os.path.getsize(part) for part in archive_parts(archive))
+            needed = max((3 if keep else 2) * archive_size - present, 0)
+            if not has_space(download_dir, needed, "retrieving the archive"):
+                sys.exit(1)
+
     # create rsync command
     archive_name = f"{os.path.basename(target_dir)}.tar.gz"
     remote_dir = f"{crsid}@{remote_host(project_dir)}:{os.path.join(project_dir,remote_dest_dir)}"
-    if has_single_part_bug(row.get("version")) and remote_path_is_file(remote_dir):
+    single_part_bug = has_single_part_bug(row.get("version"))
+    if single_part_bug and dry_run:
+        logging.info(
+            "Dry run: not checking if remote_dest_dir is a file (single-part upload bug), as this needs a login..."
+        )
+    if single_part_bug and not dry_run and remote_path_is_file(remote_dir):
         logging.warning(
             "remote_dest_dir is a file: it is the only part of the archive (see single-part upload bug)..."
         )
         # restore the name of the part, as it was lost on upload
         os.makedirs(download_dir, exist_ok=True)
         part = os.path.join(download_dir, f"{archive_name}.part-aa")
-        rsync = f"rsync -v -h {remote_dir} {part}"
+        rsync = f"rsync -v -h -s {shlex.quote(remote_dir)} {shlex.quote(part)}"
     else:
         # the manifest of an RDV upload is retrieved too, to check each part
         # -t: on a run again, parts that were retrieved correctly are skipped
+        # -s: the server does not split remote paths with spaces
+        name = rsync_escape(archive_name)
         rsync = (
-            f"rsync -v -h -r -t --include='{archive_name}.part-*' "
-            f"--include='{archive_name}.manifest.json' --exclude='*' "
-            f"{remote_dir}/ {download_dir}/"
+            f"rsync -v -h -s -r -t --include={shlex.quote(f'{name}.part-*')} "
+            f"--include={shlex.quote(f'{name}.manifest.json')} --exclude='*' "
+            f"{shlex.quote(f'{remote_dir}/')} {shlex.quote(f'{download_dir}/')}"
         )
+
+    # concatenate each part in a for loop and delete each part as you go
+    # this will prevent the need for a large amount of disk space
+    archive = os.path.join(download_dir, archive_name)
+    cat = f'for f in {parts_pattern(archive)}; do cat "$f" >> {shlex.quote(archive)}; rm "$f"; done'
+
+    # unzipping/unpacking in seperate commands
+    # https://superuser.com/questions/841865/extracting-a-tar-gz-file-returns-this-does-not-look-like-a-tar-archive
+    unzip_archive = os.path.basename(archive.replace(".gz", ""))
+    pigz = "pigz -dk" if keep else "pigz -d"
+    unzip_archive = shlex.quote(unzip_archive)
+    untar = f"{pigz} {shlex.quote(archive)} ; cd {shlex.quote(download_dir)}; tar -xvf {unzip_archive}; rm {unzip_archive}"
+
+    if dry_run:
+        for command in [rsync, cat, untar]:
+            logging.info(f"Dry run, would run: {command}")
+        logging.info("Dry run: nothing was retrieved, and data.csv was not changed")
+        return
+
     logging.info(f"Running command: {rsync}")
 
     if run(rsync):
         date_down = str(datetime.now().astimezone())
 
-    archive = os.path.join(download_dir, archive_name)
-    parts = f"{archive}.part-*"
-    if not glob.glob(parts):
+    if not archive_parts(archive):
         logging.error(f"No archive parts were retrieved from {remote_dir}!")
         sys.exit(1)
 
@@ -99,10 +161,6 @@ def down(keep, target):
 
     logging.info("Concatenating archive parts...")
 
-    # concatenate each part in a for loop and delete each part as you go
-    # this will prevent the need for a large amount of disk space
-    cat = f"for f in $(ls {parts}); do cat $f >> {archive}; rm $f; done"
-
     if run(cat):
         logging.info(f"Calculating md5sum for retrieved archive...")
         md5sum_down = md5(archive)
@@ -117,18 +175,7 @@ def down(keep, target):
         sys.exit(1)
 
     logging.info("Unpacking retrieved archive...")
-
-    # unzipping/unpacking in seperate commands
-    # https://superuser.com/questions/841865/extracting-a-tar-gz-file-returns-this-does-not-look-like-a-tar-archive
-    unzip_archive = os.path.basename(archive.replace(".gz", ""))
-
-    if keep:
-        untar = f"pigz -dk {archive} ; cd {download_dir}; tar -xvf {unzip_archive}; rm {unzip_archive}"
-        logging.info(f"Running command: {untar}")
-    else:
-        os.makedirs(download_dir, exist_ok=True)
-        untar = f"pigz -d {archive} ; cd {download_dir}; tar -xvf {unzip_archive}; rm {unzip_archive}"
-        logging.info(f"Running command: {untar}")
+    logging.info(f"Running command: {untar}")
 
     if run(untar):
         # update csv with md5 hash/date

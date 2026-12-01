@@ -14,7 +14,7 @@ Install `pigz` first:
 sudo apt-get install pigz
 ```
 
-Then install `camrcs` (requires Python 3.14 or later and `rsync`):
+Then install `camrcs` (requires Python 3.10 or later and `rsync`):
 
 ```bash
 pip install camrcs
@@ -28,12 +28,14 @@ To create a new _data.csv_ run:
 
 ```bash
 cd any/path/to/store/file
-camrcs up --csv
+camrcs init
 ```
+
+Each command uses _data.csv_ in the current directory, unless another one is given with `--data PATH`.
 
 ### Uploading data
 
-First include all relevant information in _data.csv_. The login address follows from `project_dir`, which should start with `/rdv` or `/rcs`. Then run from the directory containing _data.csv_:
+First include all relevant information in _data.csv_. The login address follows from `project_dir`, which should start with `/rdv/` or `/rcs/`. Then run from the directory containing _data.csv_:
 
 ```bash
 camrcs up
@@ -47,4 +49,12 @@ For example, to retrieve the archive with `id` 1 from _data.csv_ run:
 
 ```bash
 camrcs down -t 1
+```
+
+### Status
+
+To list the entries in _data.csv_ that are not uploaded, uploaded or retrieved run:
+
+```bash
+camrcs status
 ```

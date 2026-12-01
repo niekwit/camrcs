@@ -1,8 +1,12 @@
 """Detection of archives affected by the single-part upload bug"""
 
+from packaging.version import InvalidVersion, Version
+
+from camrcs.disk_space import parse_size
+
 # Uploads by earlier versions may have stored a single-part archive as a file
 # named remote_dest_dir, instead of inside a directory of that name
-SINGLE_PART_FIX_VERSION = (0, 10, 0)
+SINGLE_PART_FIX_VERSION = Version("0.10.0")
 
 
 def has_single_part_bug(upload_version):
@@ -10,20 +14,32 @@ def has_single_part_bug(upload_version):
     if type(upload_version) != str:  # no version recorded (older data.csv)
         return True
 
-    return tuple(int(x) for x in upload_version.split(".")) < SINGLE_PART_FIX_VERSION
+    try:
+        return Version(upload_version) < SINGLE_PART_FIX_VERSION
+    except InvalidVersion:  # not a version: assume it may be affected
+        return True
 
 
-def fits_in_one_part(archive_size, chunk_size):
-    """Checks if an archive may consist of one part, if sizes in data.csv allow it"""
-    size_units = {"MB": 1e6, "GB": 1e9, "TB": 1e12}
+def fits_in_one_part(row):
+    """Checks if the archive of an entry in data.csv may consist of one part, if its sizes allow it"""
     chunk_units = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 
     try:
-        size, size_unit = archive_size.split()
-        # the size is rounded to one decimal, so it may be up to 0.05 smaller
-        size = (float(size) - 0.05) * size_units[size_unit]
+        chunk_size = row["chunk_size"]
         chunk = float(chunk_size[:-1]) * chunk_units[chunk_size[-1]]
-    except (AttributeError, KeyError, ValueError):  # size not recorded or not known
+    except (KeyError, TypeError, ValueError):  # chunk size not known
+        return True
+
+    try:
+        size = int(row.get("archive_bytes"))
+    except (TypeError, ValueError):
+        try:
+            # archive_size is rounded to one decimal, so it may be up to 0.05 smaller
+            number, unit = row.get("archive_size").split()
+            size = parse_size(f"{float(number) - 0.05} {unit}")
+        except (AttributeError, ValueError):
+            size = None
+    if size is None:  # size not recorded or not known
         return True
 
     return size <= chunk
