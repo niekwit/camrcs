@@ -1,6 +1,5 @@
 """MD5 sums of archives and their parts"""
 
-import glob
 import hashlib
 import json
 import logging
@@ -8,6 +7,8 @@ import os
 import re
 import sys
 import time
+
+from camrcs.utils import archive_parts
 
 
 def is_md5sum(value):
@@ -65,7 +66,7 @@ def check_parts(archive, manifest_file):
             sys.exit(1)
 
     # keyed on everything after the archive name, so a file such as part-aa.bak is kept apart
-    found = {part[len(archive) + 1 :]: part for part in glob.glob(f"{archive}.part-*")}
+    found = {part[len(archive) + 1 :]: part for part in archive_parts(archive)}
 
     incorrect = []
     for name in sorted(set(expected) | set(found)):
@@ -97,7 +98,7 @@ def part_md5sums(archive):
             cache = json.load(f)
 
     parts = {}
-    for part in sorted(glob.glob(f"{archive}.part-*")):
+    for part in archive_parts(archive):
         name = part.split(".")[-1]
         info = os.stat(part)
         size, modified = info.st_size, info.st_mtime_ns
@@ -116,7 +117,7 @@ def part_md5sums(archive):
             json.dump(cache, f, indent=2)
         os.replace(temp_file, cache_file)
 
-    for part in sorted(glob.glob(f"{archive}.part-*")):
+    for part in archive_parts(archive):
         name = part.split(".")[-1]
         parts[name] = {"size": cache[name]["size"], "md5": cache[name]["md5"]}
 

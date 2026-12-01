@@ -766,7 +766,7 @@ def test_up_dry_run_creates_and_changes_nothing(upload_dir, monkeypatch, caplog)
     assert (upload_dir.path / "data.csv").read_text() == before
     assert "Dry run, would run: set -o pipefail; tar -vc" in caplog.text
     assert "Dry run, would run: rsync" in caplog.text
-    assert f"Dry run, would run: rm -r {temp_path}/exp1.tar.gz*" in caplog.text
+    assert f"Dry run, would remove the parts of {temp_path}/exp1.tar.gz" in caplog.text
 
 
 def test_up_dry_run_with_archive_created_before(upload_dir, caplog):
@@ -803,7 +803,7 @@ def test_down_dry_run_retrieves_and_changes_nothing(
 
     assert not download_dir.download.exists()
     assert (download_dir.path / "data.csv").read_text() == before
-    for command in ["rsync -v -h -r -t", "for f in $(ls", "pigz -d "]:
+    for command in ["rsync -v -h -s -r -t", "for f in ", "pigz -d "]:
         assert f"Dry run, would run: {command}" in caplog.text
 
 
@@ -957,3 +957,65 @@ def test_status_with_invalid_project_dir(data_dir):
 
     assert status.server(row["project_dir"]) == "?"
     assert status.entry_status(row)[0] == status.NOT_UPLOADED
+
+
+def test_up_and_down_with_special_characters_in_paths(tmp_path, monkeypatch):
+    # spaces, quotes, $(...) and glob characters in each path
+    name = "exp 1 'x' $(touch pwned) [a]"
+    target_dir = tmp_path / "my data $HOME" / name
+    target_dir.mkdir(parents=True)
+    (target_dir / "data.txt").write_bytes(DATA)
+    temp_path = tmp_path / "tmp dir [1]"
+    temp_path.mkdir()
+    download = tmp_path / "down load $USER" / "exp*"
+    download.parent.mkdir()  # rsync only creates the last directory
+    remote = tmp_path / "rdv"
+    (remote / "ngs data").mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {
+                **{column: "" for column in HEADER.split(",")},
+                "id": 1,
+                "crsid": "nw416",
+                "project_dir": "/rdv/project/abc",
+                "temp_path": f"{temp_path}/",
+                "target_dir": str(target_dir),
+                "remote_dest_dir": f"ngs data/{name}",
+                "chunk_size": "1K",
+                "download_dir": str(download),
+            }
+        ]
+    ).to_csv(tmp_path / "data.csv", index=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(data_csv, "csv_file", str(tmp_path / "data.csv"))
+    monkeypatch.setattr("builtins.input", lambda *args: "")
+
+    # transfer to and from a local directory instead of RDV
+    for module in [upload, download_module]:
+        run = module.run
+
+        def run_locally(command, message=None, run=run):
+            command = command.replace(
+                "nw416@rdv.uis.cam.ac.uk:/rdv/project/abc", str(remote)
+            )
+            return run(command, message)
+
+        monkeypatch.setattr(module, "run", run_locally)
+
+    upload.up(False)
+
+    uploaded = remote / "ngs data" / name
+    assert len(list(uploaded.glob("*.part-*"))) > 1
+    assert (uploaded / f"{name}.tar.gz.manifest.json").exists()
+    assert list(temp_path.iterdir()) == [temp_path / f"md5sum_{name}.txt"]
+
+    download_module.down(False, 1)
+
+    assert (download / name / "data.txt").read_bytes() == DATA
+    assert rows(tmp_path).loc[1, "md5sum_down"] == rows(tmp_path).loc[1, "md5sum_up"]
+    assert not any(path.name == "pwned" for path in tmp_path.rglob("*"))
+    assert not (tmp_path / "pwned").exists()
+
+
+def test_rsync_escape():
+    assert download_module.rsync_escape("a[1]*?\\b") == "a\\[1\\]\\*\\?\\\\b"

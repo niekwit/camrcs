@@ -1,6 +1,7 @@
 """Storage services (RCS and RDV) and remote paths"""
 
 import logging
+import shlex
 import subprocess
 import sys
 
@@ -20,7 +21,7 @@ def remote_path_is_file(remote_path):
     """Checks if a remote path is a regular file (requires a separate RCS login)"""
     logging.info(f"Checking if {remote_path} is a file...")
     result = subprocess.run(
-        f"rsync --list-only {remote_path}",
+        f"rsync --list-only -s {shlex.quote(remote_path)}",
         shell=True,
         executable="/bin/bash",
         stdout=subprocess.PIPE,

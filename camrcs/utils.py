@@ -1,8 +1,10 @@
 """Helpers shared by the commands: logging, shell commands and formatting"""
 
 from datetime import datetime
+import glob
 import logging
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -21,6 +23,16 @@ def setup_logging():
         datefmt="%Y-%m-%d %H:%M:%S",
         handlers=[logging.FileHandler(log), logging.StreamHandler()],
     )
+
+
+def archive_parts(archive):
+    """Parts of a split archive, in order (archive may contain glob characters)"""
+    return sorted(glob.glob(f"{glob.escape(archive)}.part-*"))
+
+
+def parts_pattern(archive):
+    """Shell pattern for the parts of a split archive: quoted, except for the *"""
+    return f"{shlex.quote(f'{archive}.part-')}*"
 
 
 def run(command, message=None):
