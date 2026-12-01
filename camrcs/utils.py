@@ -2,15 +2,19 @@
 
 from datetime import datetime
 import logging
+import os
 import subprocess
 import sys
 import time
 import timeit
 
+from camrcs import data_csv
+
 
 def setup_logging():
+    """Logs to the screen and to a log file next to data.csv"""
     date_time = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    log = f"camrcs_{date_time}.log"
+    log = os.path.join(data_csv.data_dir(), f"camrcs_{date_time}.log")
     logging.basicConfig(
         format="%(levelname)s:%(asctime)s: %(message)s",
         level=logging.DEBUG,

@@ -1,11 +1,8 @@
 """camrcs usage: total size of uploaded archives"""
 
 import logging
-import os
 
-import pandas as pd
-
-from camrcs import data_csv
+from camrcs.data_csv import read_csv
 from camrcs.utils import convert_bytes, setup_logging
 
 
@@ -13,7 +10,7 @@ def usage():
     """Print how much data has been uploaded to RCS."""
     setup_logging()
     # open data.csv
-    csv = pd.read_csv(os.path.join(data_csv.cdir, "data.csv"))
+    csv = read_csv()
 
     # get size of each archive (ignore entries not yet uploaded)
     archive_size = csv["archive_size"].dropna()
