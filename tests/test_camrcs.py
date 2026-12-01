@@ -734,3 +734,14 @@ def test_down_without_space_check(download_dir, monkeypatch):
     download_module.down(False, 1, space_check=False)
 
     assert (download_dir.download / "exp1" / "data.txt").read_bytes() == DATA
+
+
+def test_has_space_logs_free_and_needed_space(tmp_path, monkeypatch, caplog):
+    set_free_space(monkeypatch, 1.6e12)
+    caplog.set_level("INFO")
+
+    assert disk_space.has_space(str(tmp_path), 8.2e9, "the archive")
+    assert (
+        f"Free disk space in {tmp_path}: 1.6 TB, about 8.2 GB needed for the archive"
+        in caplog.text
+    )

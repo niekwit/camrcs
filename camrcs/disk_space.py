@@ -40,6 +40,10 @@ def has_space(path, needed, what):
     """Checks if path has the space needed for what, and logs an error if not"""
     free = free_space(path)
     if free >= needed:
+        logging.info(
+            f"Free disk space in {path}: {convert_bytes(free)}, "
+            f"about {convert_bytes(needed)} needed for {what}"
+        )
         return True
 
     logging.error(
